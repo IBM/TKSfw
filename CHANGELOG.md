@@ -2,7 +2,7 @@
 
 All notable changes to TKSfw. Format: Keep a Changelog; versions follow semver (`VERSION`).
 
-## [4.0.0] — Unreleased
+## [4.0.0] — 2026-12-27
 
 TKSfw gets its own folder in the project. Major version: the manifest path is part of the compatibility promise. ADR 0018.
 
