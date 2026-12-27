@@ -22,10 +22,10 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 | Command | Does | Backed by |
 |---|---|---|
 | `ks self install [--bin-dir D]` / `version` / `home` | PATH symlink + home record; versions | — |
-| `ks self setup [--operator NAME] [--no-stanza]` | one-shot, idempotent user setup: operator, bootstrap stanzas appended to `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`, completion hint | — |
+| `ks self setup [--operator NAME] [--no-stanza]` | one-shot, idempotent user setup: operator, bootstrap stanzas appended to `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` (an outdated one is refreshed in place, the rest of the file is kept), completion hint | — |
 | `ks operator set "<name>"` / `show` | per-user `~/.config/tksfw/user.toml` (`OwnerSessionUserName`) | `new_project.py --set/--show-operator` |
 | `ks project init [dir] [--full]` | instantiate the method (plugin mode by default) | `new_project.py [--plugin-mode]` |
-| `ks project update [dir]` | refresh unmodified framework files, list edited ones | `new_project.py --update` |
+| `ks project update [dir] [--force] [--allow-downgrade]` | refresh unmodified framework files, list edited ones; moves a pre-4.0.0 project to `.tksfw/` in the same step; refuses when the project is newer than this installation (`--allow-downgrade`; `--force` does not override that) | `new_project.py --update` |
 | `ks project migrate [dir] [--dry-run] [--force]` | move a pre-4.0.0 project from `.agents/` to `.tksfw/` and refresh it (`update` does the same); no-op on a current project | `new_project.py --migrate` |
 | `ks project enable` / `disable` | arm / disarm (`.tksfw/.tksfw.json` `enabled`) | `new_project.py --enable/--disable` |
 | `ks project status` | version vs installed, mode, armed, drift counts, the sessions table (token, harness, operator, host, started, last seen, routing; "← this session" / "← probably yours"), project layers, plan focus, isolation spaces | manifest, `--drift --json`, `.hook-state/sessions/`, STATE.md, `workarea.py status` |
@@ -33,7 +33,7 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 | `ks project sessions close <token>… \| --stale \| --all` | mark records ended by hand — for a harness that quit without firing `SessionEnd` (plugin older than 3.5.0, crash). `--stale`: heartbeat older than 30 min. Ended records stop counting as active at once, so `update`, `reset`, `routing use` no longer need `--force` | writes `ended` into the record |
 
 **What "active" means (3.5.0).** A session record is active while it has not been ended and its heartbeat (every prompt and tool call) is younger than 30 minutes. Both harnesses fire a `SessionEnd` hook when the main thread closes ([Codex](https://developers.openai.com/codex/hooks): close, archive, or 30 min idle; [Claude Code](https://code.claude.com/docs/en/hooks): exit, `/clear`, `/resume`, logout) — the framework marks the record ended there, so a closed session disappears from the active count immediately. A record still listed after you closed the harness means the hook did not fire; `ks project sessions close` fixes it. `/resume` of an ended session reopens its record.
-| `ks project drift [--json]` | unchanged / outdated / edited / missing per file; exit 1 on drift; writes nothing | `new_project.py --drift` |
+| `ks project drift [--json]` | unchanged / outdated / edited / missing per file, and the pre-4.0.0 layout; exit 1 on drift; writes nothing | `new_project.py --drift` |
 | `ks project reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]` | start over: clears ledgers (all shards + legacy), archives, `tasks.md`, STATE.md, exports, hook state (all hosts), work areas, worktrees, agent definitions + mirrors. `--archive` moves ledgers/plan/archives/exports/work areas/agents to `.tksfw/history/<stamp>[-label]/` instead (hook state is always deleted; worktree branches kept). Registry kept unless `--registry`; agents kept with `--keep-agents`. Refuses while sessions are active, without `--yes` (non-interactive) or with unmerged worktree branches (`--force`). Records the generation in `.tksfw/.tksfw.json` → SessionStart and STATE.md announce "Generation N" | — |
 | `ks routing list` | every routing table with match rule, models per tier, pinned/active markers — the menu for `ks routing use` | `config.toml` |
 | `ks routing show` / `check` / `resolve <agent>` | resolved table, validation, one agent's model | `route_model.py --print/--check/--resolve` |
@@ -53,7 +53,7 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 | `ks harness sync [--check]` | render harness mirrors in a full-mode project | `sync_harness.py` |
 | `ks harness retrust [--ack]` | compare hook-file hashes with the last acknowledgement; exit 1 and instructions when Codex `/hooks` re-trust is needed; `--ack` records | `~/.config/tksfw/trust.json` |
 | `ks help [<command>]` | the command list, or the full guide of one command (`self`, `operator`, `project`, `routing`, `hil`, `layers`, `ledger`, `harness`, `doctor`, `dev`); `ks <command> --help` is the same | — |
-| `ks doctor` | runtime, home, operator, harness settings, project state, cloud-sync warning, routing, sessions, trust; exit 1 on FAIL | — |
+| `ks doctor` | runtime, home, operator, harness settings, outdated bootstrap stanzas, project state, layout (WARN: still in `.agents/`; FAIL: leftovers there next to `.tksfw/`), cloud-sync warning, routing, sessions, trust; exit 1 on FAIL | — |
 | `ks dev build` / `test` / `release <v>` | repository checkout only | `build_plugin.py`, `tests/run_tests.py`, `release.sh` |
 
 ## Effects and safety

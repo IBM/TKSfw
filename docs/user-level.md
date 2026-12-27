@@ -42,8 +42,9 @@ The SessionStart hook shows the resolved value on every start; ledger entries wi
 
 | Folder state | Hooks | Skills | Model routing |
 |---|---|---|---|
-| No `.tksfw/.tksfw.json` (and no `AGENTS.md`/`.tksfw/workarea`) | exit 0 before touching anything — nothing is created | visible but the stanza says not to apply the method | none |
+| No manifest, neither `.tksfw/.tksfw.json` nor the pre-4.0.0 `.agents/.tksfw.json` | exit 0 before touching anything — nothing is created | visible but the stanza says not to apply the method | none |
 | `.tksfw.json` with `"enabled": true` (plugin-mode project) | active; state in `.tksfw/workarea/.hook-state/` | active | active |
+| Not migrated yet: manifest in `.agents/.tksfw.json` (before 4.0.0) | active in place: state and ledgers stay in `.agents/workarea/`; SessionStart names those paths and `ks project migrate` | active | active |
 | `.tksfw.json` with `"enabled": false` | inert | visible, inert by instruction | none |
 | Project with its own `.agents/hooks/hooks.json` (full mode) | plugin instance **yields**; the in-project hooks run | both sets visible (Claude Code namespaces the plugin's) — prefer one layout per project | in-project hook |
 
@@ -60,7 +61,10 @@ installer the repository uses, with the template bundled in the plugin:
 | Disarm / re-arm | `… <project> --disable` / `--enable` |
 
 `inject_state.py` warns at session start when the project manifest and the installed plugin differ
-in major.minor; `--update` clears it.
+in major.minor. Project older than the plugin: `ks project update` clears it. Project **newer** than the
+plugin: upgrade the framework on this machine; `update` refuses, because it would downgrade the project
+(`--allow-downgrade` overrides). Versions up to 3.7.1 do not see a migrated project at all and stay inert
+there without a warning.
 
 ## Per-project off switches
 
