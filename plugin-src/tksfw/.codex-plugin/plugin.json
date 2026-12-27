@@ -9,7 +9,7 @@
   "interface": {
     "displayName": "TKS Framework",
     "shortDescription": "Method hooks and skills for AGENTS.md-driven projects",
-    "longDescription": "Installs the TKS framework tooling once per user: SessionStart state injection, hash-based edit tracking, YAML ledger validation on write, Stop-time ledger reminders, and the framework skills. The method text (AGENTS.md, CLAUDE.local.md, .agents/workarea/, .codex/config.toml) is created per project from the TKSfw template.",
+    "longDescription": "Installs the TKS framework tooling once per user: SessionStart state injection, hash-based edit tracking, YAML ledger validation on write, Stop-time ledger reminders, and the framework skills. The method text (AGENTS.md, CLAUDE.local.md, .tksfw/workarea/, .codex/config.toml) is created per project from the TKSfw template.",
     "developerName": "Carlos Veira",
     "category": "Productivity",
     "capabilities": ["Read", "Write"]

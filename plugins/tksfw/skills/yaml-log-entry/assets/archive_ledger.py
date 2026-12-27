@@ -8,7 +8,7 @@
 
 Sources (1.7.0): the legacy `<ledger>.yaml` plus every session shard `<ledger>.<token>.yaml`; a shard
 emptied by archiving is removed. Refuses while sessions are active (the archive is the one file written
-from a single machine). Layout: `.agents/workarea/archive/` holds ONE cumulative, append-only archive per type with the same
+from a single machine). Layout: `.tksfw/workarea/archive/` holds ONE cumulative, append-only archive per type with the same
 schema as the live file. Entries move verbatim (owner fields preserved). The PostToolUse hook accepts an
 ID leaving a live ledger only when it is already present in archive/<same ledger> — so the protocol is
 append-to-archive first, then remove from the live file (this script does exactly that, atomically per
@@ -31,6 +31,7 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import layout  # noqa: E402
 from validate_yaml_log import load_entries, validate, infer_kind   # noqa: E402
 from tasks_parse import parse_tasks, is_open                       # noqa: E402
 
@@ -40,17 +41,7 @@ DATE_FIELD = {"changes": "Timestamp", "lessons": "Timestamp", "events": "Timesta
 
 
 def workarea():
-    p = os.environ.get("TKSFW_PROJECT_ROOT")
-    if p:
-        return os.path.join(p, ".agents", "workarea")
-    cur = os.getcwd()
-    while True:
-        if os.path.isdir(os.path.join(cur, ".agents", "workarea")):
-            return os.path.join(cur, ".agents", "workarea")
-        parent = os.path.dirname(cur)
-        if parent == cur:
-            sys.exit("no .agents/workarea found upward from cwd (set TKSFW_PROJECT_ROOT)")
-        cur = parent
+    return layout.resolve(layout.project_root()).workarea
 
 
 # ----------------------------------------------------------------------------- raw blocks

@@ -94,7 +94,7 @@ def copy_hooks(out):
                           "template/.agents/hooks/hooks.json; edit the template, then rebuild. "
                           "Scripts resolve the project root from $CLAUDE_PROJECT_DIR or by walking up "
                           "from the current directory to AGENTS.md; runtime state stays in the project's "
-                          ".agents/workarea/.hook-state/, never in the plugin directory.")
+                          ".tksfw/workarea/.hook-state/, never in the plugin directory.")
     rewritten = 0
     for event, groups in cfg["hooks"].items():
         for g in groups:

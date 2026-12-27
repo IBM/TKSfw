@@ -16,9 +16,9 @@ Key (1.4.0): <session-token>.<task-id>.<instance> — the session token is minte
 and shown in context; the instance number separates parallel copies of the same agent on the same task.
 --session may be omitted only when exactly one session is active on the project.
 
-Layout (project root = nearest ancestor with AGENTS.md or .agents/workarea, or $TKSFW_PROJECT_ROOT):
-    .agents/workarea/<agent>/<session>.<task-id>.<n>/          work area (fallback isolation; never watched)
-    .agents/worktrees/<agent>--<session>.<task-id>.<n>/        git worktree, branch agent/<agent>/<session>.<task-id>.<n>
+Layout (project root = nearest ancestor with AGENTS.md or .tksfw/workarea, or $TKSFW_PROJECT_ROOT):
+    .tksfw/workarea/<agent>/<session>.<task-id>.<n>/          work area (fallback isolation; never watched)
+    .tksfw/worktrees/<agent>--<session>.<task-id>.<n>/        git worktree, branch agent/<agent>/<session>.<task-id>.<n>
 Pre-1.4.0 names (<task-id> only) are still listed and pruned. Standard library only; exit 0 / 1.
 """
 import sys
@@ -35,36 +35,31 @@ TOKEN_RE = re.compile(r"^[0-9A-Za-z]{8}$")
 KEY_RE = re.compile(r"^(?:([0-9A-Za-z]{8})\.)?([A-Za-z0-9_-]+)(?:\.(\d+))?$")   # session?.task.instance?
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "yaml-log-entry", "assets")))
+import layout  # noqa: E402  (shared module: where the project keeps its TKSfw files)
+
+
 def project_root():
     p = os.environ.get("TKSFW_PROJECT_ROOT")
     if p and os.path.isdir(p):
         return os.path.abspath(p)
-    cur = os.path.abspath(os.getcwd())
-    while True:
-        if os.path.exists(os.path.join(cur, "AGENTS.md")) or os.path.isdir(os.path.join(cur, ".agents", "workarea")):
-            return cur
-        parent = os.path.dirname(cur)
-        if parent == cur:
-            return os.path.abspath(os.getcwd())
-        cur = parent
+    return layout.find_up(os.getcwd(), layout.looks_like_project) or os.path.abspath(os.getcwd())
 
 
 ROOT = project_root()
-WORKAREA = os.path.join(ROOT, ".agents", "workarea")
-WORKTREES = os.path.join(ROOT, ".agents", "worktrees")
+LAYOUT = layout.resolve(ROOT)
+WORKAREA, WORKTREES = LAYOUT.workarea, LAYOUT.worktrees
 TASKS_MD = os.path.join(WORKAREA, "tasks.md")
 LEDGER_FILES = {"changes.yaml", "lessons.yaml", "handoffs.yaml", "events.yaml", "decisions.yaml",
                 "deliverables.yaml", "tasks.md", "tasks-archive.md", "STATE.md", ".hook-state", ".keep"}
 
 
 def max_parallel():
-    """[delegation] max_parallel_agents from .agents/config.toml (default 4)."""
+    """[delegation] max_parallel_agents from .tksfw/config.toml (default 4)."""
     try:
         import tomllib
-        cp = os.path.join(ROOT, ".agents", "config.toml")
-        if not os.path.isfile(cp):
-            cp = os.path.join(ROOT, ".agents", "config.toml")       # legacy name (< 3.0.0)
-        with open(cp, "rb") as fh:
+        with open(LAYOUT.config, "rb") as fh:
             v = (tomllib.load(fh).get("delegation") or {}).get("max_parallel_agents", 4)
         return int(v) if int(v) > 0 else 4
     except Exception:
@@ -244,9 +239,9 @@ def cmd_create(agent, task, worktree, sess, inst):
 
 
 def ensure_ignored():
-    """Worktrees must not be committed into the parent repo: add .agents/worktrees/ to .gitignore."""
+    """Worktrees must not be committed into the parent repo: add .tksfw/worktrees/ to .gitignore."""
     gi = os.path.join(ROOT, ".gitignore")
-    line = ".agents/worktrees/"
+    line = LAYOUT.worktrees_rel + "/"
     try:
         cur = open(gi, encoding="utf-8").read() if os.path.isfile(gi) else ""
         if line not in cur.splitlines():

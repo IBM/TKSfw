@@ -20,14 +20,14 @@
      and accepts a conforming one — then renders .codex/agents + .claude/agents mirrors (also from
      the plugin bundle); mirrors are unwatched; deleting the source prunes them; AGENTS.md kernel is
      harness-neutral
- 10. Arming: plugin hooks are inert in a folder without .agents/.tksfw.json (nothing created), in a
+ 10. Arming: plugin hooks are inert in a folder without .tksfw/.tksfw.json (nothing created), in a
      project disabled via the manifest, and yield in a full-mode project; legacy in-project layout
      without manifest stays armed; new_project --disable/--enable; version-skew warning
  11. tksfw-init: the plugin bundles SKILL.md + assets/{template,new_project.py,VERSION} and the
      bootstrap stanzas; a project can be created, disarmed and updated from the bundle alone
  12. delegate-work: skill tests; routing hook refuses nested spawns and the (N+1)th live subagent;
      SubagentStart/Stop tracking; main Stop clears the live set and reports stale work areas;
-     AGENTS.md points to the skill; .agents/worktrees/ is never watched
+     AGENTS.md points to the skill; .tksfw/worktrees/ is never watched
  13. Activity plan: tasks_lint severity split; the PostToolUse hook blocks malformed tasks.md writes
      (exit 2) and only advises on missing evidence; tasks-archive.md is not linted; AGENTS.md keeps
      the five rules and points to yaml-log-entry/references/tasks.md; STATE.md archive hint
@@ -52,7 +52,7 @@
  19. Excel export (1.8.0): xlsx_lite produces a valid workbook (zip + XML parsed; openpyxl when
      available), ks ledger export all / by kind / --csv / --archive / --session
  20. ks project reset (1.9.0): dry run, refusals (active session, no --yes, unmerged worktree),
-     --archive moves ledgers/plan/archives/agents to .agents/history/<stamp>, clear deletes, hook
+     --archive moves ledgers/plan/archives/agents to .tksfw/history/<stamp>, clear deletes, hook
      state always deleted, registry kept unless --registry, --keep-agents, manifest `resets`,
      generation line at SessionStart and in STATE.md, history never watched
  21. Ledger digest (2.0.0): blocked gates / in force / pending / issues / in flight / lessons / changes
@@ -72,6 +72,7 @@
      section`, `ks project status` line; `new_project --update` keeps the `layers` stanza; ks-start
      skill bundled and mirrored; Codex prompts reference the new files; AGENTS.md section + no legacy
      `_project-archetype.md` mention; kernel < 19,000 B
+ 24. Layout `.tksfw/` + migration from `.agents/` (4.0.0): tests/test_layout.py (own process, real 3.7.1 projects)
 """
 import sys
 sys.dont_write_bytecode = True
@@ -100,7 +101,7 @@ HOST = "testhost"
 
 def host_state(project):
     """This host's hook-state dir (1.7.0: .hook-state/hosts/<host>/)."""
-    return os.path.join(project, ".agents", "workarea", ".hook-state", "hosts", HOST)
+    return os.path.join(project, ".tksfw", "workarea", ".hook-state", "hosts", HOST)
 
 
 
@@ -130,6 +131,9 @@ def run(cmd, cwd=None, env=None, inp=None):
 
 
 def main():
+    # 24 — layout + migration suite: independent of everything below, so it runs alongside
+    layout_suite = subprocess.Popen([PY, os.path.join(REPO, "tests", "test_layout.py")], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     # 1 — skill suite
     r = run([PY, os.path.join(REPO, "template", ".agents", "skills", "yaml-log-entry", "tests", "run_tests.py")])
     check("yaml-log-entry suite", r.returncode == 0 and "cases passed" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
@@ -166,7 +170,7 @@ def main():
         seed_agents(proj)
         check("plugin-mode project has no .agents/hooks", not os.path.exists(os.path.join(proj, ".agents", "hooks")))
         check("plugin-mode project has AGENTS.md + workarea",
-              os.path.isfile(os.path.join(proj, "AGENTS.md")) and os.path.isdir(os.path.join(proj, ".agents", "workarea")))
+              os.path.isfile(os.path.join(proj, "AGENTS.md")) and os.path.isdir(os.path.join(proj, ".tksfw", "workarea")))
         env = {"CLAUDE_PLUGIN_ROOT": plug}
         sub = os.path.join(proj, "some", "nested", "dir")
         os.makedirs(sub)
@@ -182,7 +186,7 @@ def main():
         r = run([PY, os.path.join(plug, "hooks", "refresh_state.py"), "--print"], cwd=proj, env=env)
         check("plugin mode: refresh_state.py --print", r.returncode == 0, r.stdout[-300:] + r.stderr[-300:])
         check("plugin mode: STATE.md written into the project workarea",
-              os.path.isfile(os.path.join(proj, ".agents", "workarea", "STATE.md")))
+              os.path.isfile(os.path.join(proj, ".tksfw", "workarea", "STATE.md")))
         check("plugin mode: nothing written into the plugin dir",
               not os.path.exists(os.path.join(plug, ".agents")) and not any(
                   f.endswith((".log", ".jsonl")) for f in os.listdir(os.path.join(plug, "hooks"))))
@@ -278,7 +282,7 @@ def main():
         jl = os.path.join(host_state(full), "routing.jsonl")
         check("routing: decisions journaled", os.path.isfile(jl) and sum(1 for _ in open(jl)) >= 4)
         # plugin bundle: hook runs from the plugin dir against the plugin-mode project (has config.toml)
-        check("plugin-mode project carries config.toml", os.path.isfile(os.path.join(proj, ".agents", "config.toml")))
+        check("plugin-mode project carries config.toml", os.path.isfile(os.path.join(proj, ".tksfw", "config.toml")))
         r, out = hook("spawn_agent", {"agent_type": "output-validator"}, env=base_env | {"CLAUDE_PLUGIN_ROOT": plug},
                       cwd=proj, script=os.path.join(plug, "hooks", "route_model.py"), extra={"turn_id": "t4"})
         hs = out.get("hookSpecificOutput", {})
@@ -315,7 +319,7 @@ def main():
         r = run([PY, sync, "--models", "--routing", "openrouter"], cwd=full, env=base_env)
         t1 = open(os.path.join(codex_mirrors, "sources-researcher.toml")).read()
         check("sync --models --routing switches table", 'model = "google/gemini-flash-latest"' in t1 and os.path.isfile(os.path.join(full, ".claude", "agents", "manual.md")), r.stdout + t1)
-        mt = os.path.join(full, ".agents", "config.toml")
+        mt = os.path.join(full, ".tksfw", "config.toml")
         mt_text = open(mt, encoding="utf-8").read().replace('codex_agent_files = "inline"', 'codex_agent_files = "strip"')
         with open(mt, "w", encoding="utf-8") as fh:
             fh.write(mt_text)
@@ -380,7 +384,7 @@ def main():
             inp=json.dumps({"session_id": "p9", "turn_id": "t", "source": "startup", "cwd": proj}))
         with open(os.path.join(proj, ".agents", "agents", "data-fetcher.toml"), "w") as fh:
             fh.write('name = "data-fetcher"\ndescription = "Use PROACTIVELY when raw data files must be fetched."\nsandbox_mode = "workspace-write"\n'
-                     'developer_instructions = "Fetch inputs into .agents/workarea/data-fetcher/; success: files listed with checksums; return a table."\n')
+                     'developer_instructions = "Fetch inputs into .tksfw/workarea/data-fetcher/; success: files listed with checksums; return a table."\n')
         r = run([PY, os.path.join(plug, "hooks", "track_edits.py")], cwd=proj, env=penv,
                 inp=json.dumps({"session_id": "p9", "turn_id": "t", "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_use_id": "u", "cwd": proj, "tool_input": {}}))
         pcm = os.path.join(proj, ".codex", "agents", "data-fetcher.toml")
@@ -388,7 +392,7 @@ def main():
               r.returncode == 0 and os.path.isfile(pcm) and 'model = "claude-haiku-4-5"' in open(pcm).read()   # fetcher → research tier
               and os.path.isfile(os.path.join(proj, ".claude", "agents", "data-fetcher.md")),
               f"rc={r.returncode} exists={os.path.isfile(pcm)} content={open(pcm).read()[:300] if os.path.isfile(pcm) else ''} out={r.stdout[-300:]} err={r.stderr[-300:]} "
-              f"log={open(os.path.join(proj, '.agents', 'workarea', '.hook-state', 'hooks.log')).read()[-500:] if os.path.isfile(os.path.join(proj, '.agents', 'workarea', '.hook-state', 'hooks.log')) else ''}")
+              f"log={open(os.path.join(proj, '.tksfw', 'workarea', '.hook-state', 'hooks.log')).read()[-500:] if os.path.isfile(os.path.join(proj, '.tksfw', 'workarea', '.hook-state', 'hooks.log')) else ''}")
         check("AGENTS.md names no harness directory",
               ".codex/agents" not in agents_md and "Codex sessions" not in agents_md and ".agents/agents/" in agents_md)
         # 10 — arming guard
@@ -405,15 +409,15 @@ def main():
         check("unarmed folder: nothing was created", sorted(os.listdir(junk)) == [] and sorted(os.listdir(os.path.dirname(junk))) == ["deeper"])
         # disarm the plugin-mode project
         r = run([PY, os.path.join(work, "tools", "new_project.py"), proj, "--disable"])
-        check("new_project.py --disable writes enabled=false", r.returncode == 0 and json.load(open(os.path.join(proj, ".agents", ".tksfw.json")))["enabled"] is False, r.stdout + r.stderr)
-        shutil.rmtree(os.path.join(proj, ".agents", "workarea", ".hook-state"), ignore_errors=True)
+        check("new_project.py --disable writes enabled=false", r.returncode == 0 and json.load(open(os.path.join(proj, ".tksfw", ".tksfw.json")))["enabled"] is False, r.stdout + r.stderr)
+        shutil.rmtree(os.path.join(proj, ".tksfw", "workarea", ".hook-state"), ignore_errors=True)
         r = run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=proj, env=penv,
                 inp=json.dumps({"session_id": "d", "turn_id": "t", "source": "startup", "cwd": proj}))
         r2 = run([PY, os.path.join(plug, "hooks", "route_model.py")], cwd=proj, env=penv,
                  inp=json.dumps({"session_id": "d", "turn_id": "t", "hook_event_name": "PreToolUse", "tool_name": "spawn_agent", "tool_input": {"agent_type": "x-planner"}, "cwd": proj}))
         check("disabled project: hooks inert, no state written, no routing",
               r.returncode == 0 and r.stdout.strip() == "" and r2.stdout.strip() == ""
-              and not os.path.exists(os.path.join(proj, ".agents", "workarea", ".hook-state")), r.stdout + r2.stdout)
+              and not os.path.exists(os.path.join(proj, ".tksfw", "workarea", ".hook-state")), r.stdout + r2.stdout)
         r = run([PY, os.path.join(work, "tools", "new_project.py"), proj, "--enable"])
         r2 = run([PY, os.path.join(plug, "hooks", "route_model.py")], cwd=proj, env=penv,
                  inp=json.dumps({"session_id": "d", "turn_id": "t", "hook_event_name": "PreToolUse", "tool_name": "spawn_agent", "tool_input": {"agent_type": "x-planner"}, "cwd": proj}))
@@ -424,15 +428,15 @@ def main():
         r2 = run([PY, "-c", probe % os.path.join(full, ".agents", "hooks")], cwd=full, env=base_env)
         check("full-mode project: plugin instance yields, in-project instance armed",
               "yield" in r.stdout and r2.stdout.startswith("(True"), r.stdout + r2.stdout)
-        mpath = os.path.join(full, ".agents", ".tksfw.json")
+        mpath = os.path.join(full, ".tksfw", ".tksfw.json")
         os.rename(mpath, mpath + ".bak")
         r = run([PY, "-c", probe % os.path.join(full, ".agents", "hooks")], cwd=full, env=base_env)
         check("legacy in-project layout without manifest stays armed", r.stdout.startswith("(True") and "legacy" in r.stdout, r.stdout)
         os.rename(mpath + ".bak", mpath)
         # version skew warning
-        m = json.load(open(os.path.join(proj, ".agents", ".tksfw.json")))
+        m = json.load(open(os.path.join(proj, ".tksfw", ".tksfw.json")))
         m["version"] = "0.1.0"
-        json.dump(m, open(os.path.join(proj, ".agents", ".tksfw.json"), "w"))
+        json.dump(m, open(os.path.join(proj, ".tksfw", ".tksfw.json"), "w"))
         r = run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=proj, env=penv,
                 inp=json.dumps({"session_id": "v", "turn_id": "t", "source": "startup", "cwd": proj}))
         check("version skew is reported at SessionStart", "version skew" in r.stdout and "0.1.0" in r.stdout, r.stdout[:300])
@@ -442,16 +446,16 @@ def main():
         check("tksfw-init skill bundled with template, installer and VERSION",
               os.path.isfile(os.path.join(init, "SKILL.md")) and os.path.isfile(os.path.join(init, "assets", "new_project.py"))
               and os.path.isfile(os.path.join(init, "assets", "template", "AGENTS.md"))
-              and os.path.isfile(os.path.join(init, "assets", "template", ".agents", "config.toml"))
+              and os.path.isfile(os.path.join(init, "assets", "template", ".tksfw", "config.toml"))
               and open(os.path.join(init, "assets", "VERSION")).read().strip() == open(os.path.join(REPO, "VERSION")).read().strip()
               and not os.path.exists(os.path.join(init, "assets", "template", ".agents", "skills", "yaml-log-entry", "tests")))
         check("bootstrap stanzas bundled",
               all(os.path.isfile(os.path.join(plug, "bootstrap", f)) for f in ("AGENTS.global.md", "CLAUDE.global.md"))
-              and ".agents/.tksfw.json" in open(os.path.join(plug, "bootstrap", "AGENTS.global.md")).read())
+              and ".tksfw/.tksfw.json" in open(os.path.join(plug, "bootstrap", "AGENTS.global.md")).read())
         np2 = os.path.join(tmp, "from-plugin")
         r = run([PY, os.path.join(init, "assets", "new_project.py"), np2, "--plugin-mode"])
         seed_agents(np2)
-        mf = os.path.join(np2, ".agents", ".tksfw.json")
+        mf = os.path.join(np2, ".tksfw", ".tksfw.json")
         check("project created from the plugin bundle (plugin mode, armed)",
               r.returncode == 0 and os.path.isfile(os.path.join(np2, "AGENTS.md")) and os.path.isfile(mf)
               and json.load(open(mf))["enabled"] is True and json.load(open(mf))["version"] == open(os.path.join(REPO, "VERSION")).read().strip()
@@ -503,17 +507,17 @@ def main():
             inp=json.dumps({"session_id": "d", "turn_id": "t9", "hook_event_name": "SubagentStop", "agent_id": "a1", "cwd": dproj}))
         check("after one SubagentStop the spawn is allowed again", '"allow"' in rm(spawn()).stdout)
         # main Stop clears + stale advisory
-        os.makedirs(os.path.join(dproj, ".agents", "workarea", "x-builder", "T001"))
-        open(os.path.join(dproj, ".agents", "workarea", "tasks.md"), "w").write("# plan\n- [x] T001 done - main : COMPLETED 2026-09-06 10:00:00 [ev:abc12345]\n")
+        os.makedirs(os.path.join(dproj, ".tksfw", "workarea", "x-builder", "T001"))
+        open(os.path.join(dproj, ".tksfw", "workarea", "tasks.md"), "w").write("# plan\n- [x] T001 done - main : COMPLETED 2026-09-06 10:00:00 [ev:abc12345]\n")
         r = run([PY, os.path.join(plug, "hooks", "check_ledgers_on_stop.py")], cwd=dproj, env=penv,
                 inp=json.dumps({"session_id": "d", "turn_id": "t9", "hook_event_name": "Stop", "cwd": dproj}))
         live = json.load(open(os.path.join(host_state(dproj), "subagents.json")))["live"]
         check("main Stop clears the live set and reports the stale work area",
               live == {} and "x-builder/T001" in r.stdout and "prune --stale" in r.stdout, r.stdout[:300])
         # worktrees never watched
-        probe = "import sys; sys.path.insert(0, %r); import hooklib as H; print(H.classify('.agents/worktrees/x-builder--T1/AGENTS.md'))"
+        probe = "import sys; sys.path.insert(0, %r); import hooklib as H; print(H.classify('.tksfw/worktrees/x-builder--T1/AGENTS.md'))"
         r = run([PY, "-c", probe % os.path.join(plug, "hooks")], cwd=dproj, env=penv)
-        check(".agents/worktrees/ is not a watched path", r.stdout.strip() == "None", r.stdout)
+        check(".tksfw/worktrees/ is not a watched path", r.stdout.strip() == "None", r.stdout)
 
         # 13 — activity plan enforcement
         agents_md = open(os.path.join(REPO, "template", "AGENTS.md"), encoding="utf-8").read()
@@ -527,7 +531,7 @@ def main():
               os.path.isfile(ref) and "`REVIEW` | `PASS`" in open(ref).read() and "WAITING-FOR" in open(ref).read())
         pproj = os.path.join(tmp, "plan")
         run([PY, os.path.join(work, "tools", "new_project.py"), pproj, "--plugin-mode"])
-        tmd = os.path.join(pproj, ".agents", "workarea", "tasks.md")
+        tmd = os.path.join(pproj, ".tksfw", "workarea", "tasks.md")
         post = lambda: run([PY, os.path.join(plug, "hooks", "track_edits.py")], cwd=pproj, env=penv,
                            inp=json.dumps({"session_id": "p", "turn_id": "t", "hook_event_name": "PostToolUse", "tool_name": "Write",
                                            "tool_use_id": "u" + str(len(os.listdir(pproj))), "cwd": pproj, "tool_input": {"file_path": tmd}}))
@@ -547,7 +551,7 @@ def main():
         r = post()
         check("completed leaf without evidence is advisory only",
               r.returncode == 0 and "evidence-of-closing" in r.stdout and '"systemMessage"' in r.stdout, r.stdout + r.stderr)
-        open(os.path.join(pproj, ".agents", "workarea", "tasks-archive.md"), "w").write("- garbage line\n")
+        open(os.path.join(pproj, ".tksfw", "workarea", "tasks-archive.md"), "w").write("- garbage line\n")
         r = run([PY, os.path.join(plug, "hooks", "track_edits.py")], cwd=pproj, env=penv,
                 inp=json.dumps({"session_id": "p", "turn_id": "t", "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_use_id": "uarch", "cwd": pproj, "tool_input": {}}))
         check("tasks-archive.md is never linted", r.returncode == 0 and r.stderr.strip() == "", r.stderr)
@@ -563,7 +567,7 @@ def main():
         run([PY, os.path.join(work, "tools", "new_project.py"), sproj, "--plugin-mode"])
         seed_agents(sproj)
         senv = penv | {"TKSFW_USER": "carlos"}
-        wa = os.path.join(sproj, ".agents", "workarea")
+        wa = os.path.join(sproj, ".tksfw", "workarea")
         def hook(script, sid, turn, extra, env=senv, args=()):
             return run([PY, os.path.join(plug, "hooks", script), *args], cwd=sproj, env=env,
                        inp=json.dumps({"session_id": sid, "turn_id": turn, "cwd": sproj, **extra}))
@@ -594,36 +598,36 @@ def main():
         chA = os.path.join(wa, f"changes.{tA}.yaml")
         chB = os.path.join(wa, f"changes.{tB}.yaml")
         open(chA, "w").write(change_entry("Aaaa1111", tA, "carlos"))
-        r = post("SA", "a1", f".agents/workarea/changes.{tA}.yaml")
+        r = post("SA", "a1", f".tksfw/workarea/changes.{tA}.yaml")
         check("entry with owner fields in the own shard accepted", r.returncode == 0, r.stderr[:300])
         open(chB, "w").write(change_entry("Bbbb2222", tB, "bob").replace(f"    OwnerSessionId: {tB}\n    OwnerSessionUserName: bob\n", ""))
-        r = post("SB", "b1", f".agents/workarea/changes.{tB}.yaml")
+        r = post("SB", "b1", f".tksfw/workarea/changes.{tB}.yaml")
         check("new entry without owner fields is rejected", r.returncode == 2 and "OwnerSessionId" in r.stderr, r.stderr[:300])
         open(chB, "w").write(change_entry("Bbbb2222", tB, "bob"))
-        r = post("SB", "b1", f".agents/workarea/changes.{tB}.yaml")
+        r = post("SB", "b1", f".tksfw/workarea/changes.{tB}.yaml")
         check("corrected entry accepted", r.returncode == 0, r.stderr[:300])
         open(chB, "a").write(change_entry("Xxxx9999", tA, "carlos"))          # A writes into B's shard
-        r = post("SA", "a1", f".agents/workarea/changes.{tB}.yaml")
+        r = post("SA", "a1", f".tksfw/workarea/changes.{tB}.yaml")
         check("write to another session's shard is rejected as READ-ONLY", r.returncode == 2 and "READ-ONLY LEDGER" in r.stderr and tB in r.stderr, r.stderr[:300])
         open(chB, "w").write(change_entry("Bbbb2222", tB, "bob"))               # restore
-        post("SA", "a1", f".agents/workarea/changes.{tB}.yaml")
+        post("SA", "a1", f".tksfw/workarea/changes.{tB}.yaml")
         legacy = os.path.join(wa, "changes.yaml")
         open(legacy, "w").write(change_entry("Llll0000", tA, "carlos"))
-        r = post("SA", "a1", ".agents/workarea/changes.yaml")
+        r = post("SA", "a1", ".tksfw/workarea/changes.yaml")
         check("write to the legacy unsuffixed ledger is rejected", r.returncode == 2 and "legacy" in r.stderr, r.stderr[:300])
         os.remove(legacy)
-        post("SA", "a1", ".agents/workarea/changes.yaml")
+        post("SA", "a1", ".tksfw/workarea/changes.yaml")
         open(chA, "a").write(change_entry("Cccc3333", tA, "carlos"))
-        post("SA", "a1", f".agents/workarea/changes.{tA}.yaml")
+        post("SA", "a1", f".tksfw/workarea/changes.{tA}.yaml")
         open(chA, "w").write(change_entry("Aaaa1111", tA, "carlos"))          # own shard, entry dropped
-        r = post("SA", "a1", f".agents/workarea/changes.{tA}.yaml")
+        r = post("SA", "a1", f".tksfw/workarea/changes.{tA}.yaml")
         check("dropping an entry from the own append-only shard is a LOST UPDATE", r.returncode == 2 and "LOST UPDATE" in r.stderr and "Cccc3333" in r.stderr, r.stderr[:300])
         open(chA, "w").write(change_entry("Aaaa1111", tA, "carlos") + change_entry("Cccc3333", tA, "carlos"))
-        r = post("SA", "a1", f".agents/workarea/changes.{tA}.yaml")
+        r = post("SA", "a1", f".tksfw/workarea/changes.{tA}.yaml")
         check("restored shard accepted", r.returncode == 0, r.stderr[:300])
         # attribution: B's unnamed hook run sees A's shard write as external
         open(chA, "a").write(change_entry("Dddd4444", tA, "carlos"))
-        post("SA", "a1", f".agents/workarea/changes.{tA}.yaml")
+        post("SA", "a1", f".tksfw/workarea/changes.{tA}.yaml")
         open(os.path.join(sproj, "AGENTS.md"), "a").write("\n# touched by A\n")
         post("SA", "a1", "AGENTS.md")
         r = post("SB", "b1", "x", tool="Bash")
@@ -642,16 +646,16 @@ def main():
         def dec_entry(eid, owner, user):
             return good_dec.replace("Tstdec01", eid).replace('    LastUpdate: "2026-07-21 10:00:00"\n', f'    LastUpdate: "2026-07-21 10:00:00"\n    OwnerSessionId: {owner}\n    OwnerSessionUserName: {user}\n').replace("Status: ACCEPTED", "Status: OPEN")
         open(decA, "w").write(dec_entry("Dddd1111", tA, "carlos"))
-        r = post("SA", "a2", f".agents/workarea/decisions.{tA}.yaml")
+        r = post("SA", "a2", f".tksfw/workarea/decisions.{tA}.yaml")
         check("decision in own shard accepted", r.returncode == 0, r.stderr[:300])
         open(decA, "w").write("[]\n")
-        r = post("SA", "a2", f".agents/workarea/decisions.{tA}.yaml")
+        r = post("SA", "a2", f".tksfw/workarea/decisions.{tA}.yaml")
         check("removing an own decision entry is blocked (append-only since 1.7.0)", r.returncode == 2 and "Dddd1111" in r.stderr, r.stderr[:300])
         open(decA, "w").write(dec_entry("Dddd1111", tA, "carlos"))
-        post("SA", "a2", f".agents/workarea/decisions.{tA}.yaml")
+        post("SA", "a2", f".tksfw/workarea/decisions.{tA}.yaml")
         evB = os.path.join(wa, f"events.{tB}.yaml")
         open(evB, "w").write(f"- Evdc0001:\n    TaskID: N/A\n    AuthorAgent: main\n    Model: m\n    Timestamp: \"2026-09-07 12:00:00\"\n    OwnerSessionId: {tB}\n    OwnerSessionUserName: bob\n    EventType: DECISION\n    DecisionID: Dddd1111\n    Title: \"accept Dddd1111\"\n    Remarks: |-\n      x\n    Status: ACCEPTED\n")
-        r = post("SB", "b2", f".agents/workarea/events.{tB}.yaml")
+        r = post("SB", "b2", f".tksfw/workarea/events.{tB}.yaml")
         rs = run([PY, os.path.join(plug, "hooks", "refresh_state.py"), "--print"], cwd=sproj, env=senv)
         check("B accepts A's decision through a DECISION event; STATE.md shows no open decision and lists both sessions",
               r.returncode == 0 and "Open decisions: 0" in rs.stdout and "## Sessions (ledger shards)" in rs.stdout and tA in rs.stdout and tB in rs.stdout, r.stderr[:200] + rs.stdout[-600:])
@@ -664,12 +668,12 @@ def main():
         # tasks: removal vs archive
         tmd = os.path.join(wa, "tasks.md")
         open(tmd, "w").write("# plan\n- [ ] T001 a - main : OPEN 2026-09-06 10:00:00\n- [ ] T002 b - main : OPEN 2026-09-06 10:00:00\n")
-        post("SA", "a3", ".agents/workarea/tasks.md")
+        post("SA", "a3", ".tksfw/workarea/tasks.md")
         open(tmd, "w").write("# plan\n- [ ] T002 b - main : OPEN 2026-09-06 10:00:00\n")
-        r = post("SA", "a3", ".agents/workarea/tasks.md")
+        r = post("SA", "a3", ".tksfw/workarea/tasks.md")
         check("TaskID removed without archiving is blocked", r.returncode == 2 and "T001" in r.stderr, r.stderr[:300])
         open(os.path.join(wa, "tasks-archive.md"), "w").write("- [ ] T001 a - main : OPEN 2026-09-06 10:00:00\n")
-        r = post("SA", "a3", ".agents/workarea/tasks.md")
+        r = post("SA", "a3", ".tksfw/workarea/tasks.md")
         check("archive move is accepted", r.returncode == 0, r.stderr[:300])
         # per-session cap
         for i in range(4):
@@ -754,7 +758,7 @@ def main():
         kproj = os.path.join(tmp, "ksproj")
         os.makedirs(kproj)
         r = run([PY, ks, "project", "init"], cwd=kproj, env=kenv)
-        check("ks project init (plugin mode by default)", r.returncode == 0 and os.path.isfile(os.path.join(kproj, ".agents", ".tksfw.json")) and not os.path.exists(os.path.join(kproj, ".agents", "hooks")), r.stdout + r.stderr)
+        check("ks project init (plugin mode by default)", r.returncode == 0 and os.path.isfile(os.path.join(kproj, ".tksfw", ".tksfw.json")) and not os.path.exists(os.path.join(kproj, ".agents", "hooks")), r.stdout + r.stderr)
         r = run([PY, ks, "project", "status"], cwd=kproj, env=kenv)
         check("ks project status", r.returncode == 0 and "ARMED" in r.stdout and re.search(r"mode\s+plugin", r.stdout) and "drift" in r.stdout and "STATUS" in r.stdout and "ks " in r.stdout.splitlines()[0], r.stdout + r.stderr)
         r = run([PY, ks, "project", "status", "--plain"], cwd=proj, env=kenv)
@@ -777,20 +781,20 @@ def main():
         r2 = run([PY, ks, "project", "enable"], cwd=kproj, env=kenv)
         check("ks project disable/enable", "DISARMED" in r.stdout and "ARMED" in r2.stdout, r.stdout + r2.stdout)
         r = run([PY, ks, "routing", "use", "ibm-openai"], cwd=kproj, env=kenv)
-        mt = open(os.path.join(kproj, ".agents", "config.toml")).read()
+        mt = open(os.path.join(kproj, ".tksfw", "config.toml")).read()
         r2 = run([PY, ks, "routing", "show"], cwd=kproj, env=kenv | {"CODEX_HOME": os.path.join(tmp, "nocodex")})
         check("ks routing use pins `selected` and the hook honours it", r.returncode == 0 and 'selected = "ibm-openai"' in mt and re.search(r"ROUTING\s+ibm-openai\s+via selected", r2.stdout), r.stdout + r2.stdout + r2.stderr)
         r = run([PY, ks, "routing", "use", "nope"], cwd=kproj, env=kenv)
         check("ks routing use refuses an unknown table", r.returncode != 0 and "no [routing.nope]" in r.stderr, r.stderr)
         r = run([PY, ks, "routing", "use", "--clear"], cwd=kproj, env=kenv)
-        check("ks routing use --clear", r.returncode == 0 and not re.search(r"^selected\s*=", open(os.path.join(kproj, ".agents", "config.toml")).read(), re.M), r.stdout)
+        check("ks routing use --clear", r.returncode == 0 and not re.search(r"^selected\s*=", open(os.path.join(kproj, ".tksfw", "config.toml")).read(), re.M), r.stdout)
         r = run([PY, ks, "routing", "check"], cwd=kproj, env=kenv)
         r2 = run([PY, ks, "routing", "resolve", "sources-researcher"], cwd=kproj, env=kenv)
         check("ks routing check/resolve", r.returncode == 0 and "config.toml ok" in r.stdout and "claude-haiku-4-5" in r2.stdout and "tier research" in r2.stdout, r.stdout + r2.stdout)
         r3 = run([PY, ks, "routing", "resolve", "sources-researcher", "--json"], cwd=kproj, env=kenv)
         check("ks routing resolve --json stays raw JSON", '"model": "claude-haiku-4-5"' in r3.stdout, r3.stdout)
         # archives
-        kwa = os.path.join(kproj, ".agents", "workarea")
+        kwa = os.path.join(kproj, ".tksfw", "workarea")
         def ev(eid, task, ts, status):
             return (f"- {eid}:\n    TaskID: {task}\n    AuthorAgent: main\n    Model: m\n    Timestamp: \"{ts}\"\n    OwnerSessionId: Xk9Qm2Ab\n"
                     f"    OwnerSessionUserName: carlos\n    EventType: TASK\n    Title: \"ev {eid}\"\n    Remarks: |-\n      x\n    Status: {status}\n")
@@ -823,12 +827,12 @@ def main():
                                              inp=json.dumps({"session_id": "SK", "turn_id": turn, "hook_event_name": "PostToolUse", "tool_name": "Write",
                                                              "tool_use_id": f"u{abs(hash(path + open(os.path.join(kproj, path)).read())) % 99991}", "cwd": kproj,
                                                              "tool_input": {"file_path": os.path.join(kproj, path)}}))
-        shardK = f".agents/workarea/events.{tK}.yaml"
+        shardK = f".tksfw/workarea/events.{tK}.yaml"
         open(os.path.join(kproj, shardK), "w").write(ev("Evnt0005", "T002", "2026-09-01 10:00:00", "COMPLETED").replace("Xk9Qm2Ab", tK) + ev("Evnt0006", "T002", "2026-09-02 10:00:00", "OPEN").replace("Xk9Qm2Ab", tK))
         r0 = kpost(shardK)
         # move Evnt0005 by hand the right way: archive first, then remove
         open(os.path.join(kwa, "archive", "events.yaml"), "a").write(ev("Evnt0005", "T002", "2026-09-01 10:00:00", "COMPLETED").replace("Xk9Qm2Ab", tK))
-        r1 = kpost(".agents/workarea/archive/events.yaml")
+        r1 = kpost(".tksfw/workarea/archive/events.yaml")
         open(os.path.join(kproj, shardK), "w").write(ev("Evnt0006", "T002", "2026-09-02 10:00:00", "OPEN").replace("Xk9Qm2Ab", tK))
         r2 = kpost(shardK)
         check("guard: archive-first move out of the own shard is accepted", r0.returncode == 0 and r1.returncode == 0 and r2.returncode == 0, r0.stderr[:200] + r1.stderr[:200] + r2.stderr[:200])
@@ -839,10 +843,10 @@ def main():
         kpost(shardK)
         arch_txt = open(os.path.join(kwa, "archive", "events.yaml")).read()
         open(os.path.join(kwa, "archive", "events.yaml"), "w").write(arch_txt.split("- Evnt0005:")[0])
-        r = kpost(".agents/workarea/archive/events.yaml")
+        r = kpost(".tksfw/workarea/archive/events.yaml")
         check("guard: archives never lose an ID", r.returncode == 2 and "archive lost" in r.stderr and "Evnt0005" in r.stderr, r.stderr[:300])
         open(os.path.join(kwa, "archive", "events.yaml"), "w").write(arch_txt)
-        kpost(".agents/workarea/archive/events.yaml")
+        kpost(".tksfw/workarea/archive/events.yaml")
         r = run([PY, ks, "ledger", "archive", "events", "--before", "2026-12-31"], cwd=kproj, env=kenv)
         r2 = run([PY, ks, "ledger", "archive", "events", "--before", "2026-12-31", "--force"], cwd=kproj, env=kenv)
         check("ks ledger archive refuses while a session is active, --force archives the shard's closed entries",
@@ -910,7 +914,7 @@ def main():
         r = run([PY, ks, "project", "update"], cwd=lproj, env=lenv)
         check("ks project update refuses while the project is busy", r.returncode != 0 and ("session" in r.stderr or "subagent" in r.stderr), r.stderr)
         # external change notice (archive by ks)
-        lwa = os.path.join(lproj, ".agents", "workarea")
+        lwa = os.path.join(lproj, ".tksfw", "workarea")
         open(os.path.join(lwa, "tasks.md"), "w").write("# A\n- [x] T001 a - main : COMPLETED 2026-01-05 10:00:00 [ev:Evnt0001]\n# B\n- [ ] T002 b - main : OPEN 2026-01-06 10:00:00\n")
         lhook("track_edits.py", {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_use_id": "lw1", "tool_input": {"file_path": os.path.join(lwa, "tasks.md")}})
         r = run([PY, ks, "ledger", "archive-plan"], cwd=lproj, env=lenv)
@@ -988,7 +992,7 @@ def main():
         run(["git", "init", "-q"], cwd=rproj)
         run([PY, ks, "project", "init"], cwd=rproj, env=kenv)
         run(["git", "add", "-A"], cwd=rproj); run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], cwd=rproj)
-        rwa = os.path.join(rproj, ".agents", "workarea")
+        rwa = os.path.join(rproj, ".tksfw", "workarea")
         run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=rproj, env=kenv, inp=json.dumps({"session_id": "SR", "turn_id": "r1", "source": "startup", "cwd": rproj}))
         tR = next(json.load(open(os.path.join(rwa, ".hook-state", "sessions", f)))["token"] for f in os.listdir(os.path.join(rwa, ".hook-state", "sessions")))
         open(os.path.join(rwa, f"changes.{tR}.yaml"), "w").write(change_entry("Rrrr1111", tR, "carlos"))
@@ -999,7 +1003,7 @@ def main():
         os.makedirs(os.path.join(rproj, ".codex", "agents")); open(os.path.join(rproj, ".codex", "agents", "x-builder.toml"), "w").write("# tksfw:mirror\n")
         run([PY, watool, "create", "x-builder", "T001", "--session", tR], cwd=rproj, env=kenv)
         run([PY, watool, "create", "x-builder", "T001", "--session", tR, "--worktree"], cwd=rproj, env=kenv)
-        wtd = os.path.join(rproj, ".agents", "worktrees", f"x-builder--{tR}.T001.0")
+        wtd = os.path.join(rproj, ".tksfw", "worktrees", f"x-builder--{tR}.T001.0")
         open(os.path.join(wtd, "w.txt"), "w").write("w\n"); run(["git", "add", "w.txt"], cwd=wtd); run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "w"], cwd=wtd)
         r = run([PY, ks, "project", "reset", "--dry-run"], cwd=rproj, env=kenv)
         check("reset --dry-run plans and changes nothing", r.returncode == 0 and "dry run" in r.stdout and "ledgers" in r.stdout and os.path.isfile(os.path.join(rwa, f"changes.{tR}.yaml")), r.stdout + r.stderr)
@@ -1012,14 +1016,14 @@ def main():
         r = run([PY, ks, "project", "reset", "--yes"], cwd=rproj, env=kenv)
         check("reset refuses to delete an unmerged worktree branch without --force", r.returncode != 0 and "unmerged" in r.stderr, r.stderr)
         r = run([PY, ks, "project", "reset", "--archive", "--label", "phase 1", "--yes"], cwd=rproj, env=kenv)
-        hist = glob.glob(os.path.join(rproj, ".agents", "history", "*-phase_1"))
+        hist = glob.glob(os.path.join(rproj, ".tksfw", "history", "*-phase_1"))
         check("reset --archive moves ledgers, plan, archives, agents to history and records the generation",
               r.returncode == 0 and len(hist) == 1 and os.path.isfile(os.path.join(hist[0], "workarea", f"changes.{tR}.yaml"))
               and os.path.isfile(os.path.join(hist[0], "workarea", "tasks.md")) and os.path.isfile(os.path.join(hist[0], "workarea", "archive", "events.yaml"))
               and os.path.isfile(os.path.join(hist[0], "agents", "x-builder.toml"))
               and not os.path.exists(os.path.join(rwa, f"changes.{tR}.yaml")) and not os.path.exists(os.path.join(rwa, ".hook-state"))
               and os.path.isfile(os.path.join(rwa, "deliverables.yaml")) and not os.path.exists(os.path.join(rproj, ".codex", "agents", "x-builder.toml"))
-              and not os.path.exists(wtd) and json.load(open(os.path.join(rproj, ".agents", ".tksfw.json")))["resets"][0]["mode"] == "archive",
+              and not os.path.exists(wtd) and json.load(open(os.path.join(rproj, ".tksfw", ".tksfw.json")))["resets"][0]["mode"] == "archive",
               r.stdout + r.stderr)
         br = run(["git", "branch", "--list", "agent/*"], cwd=rproj, capture_output=True, text=True) if False else run(["git", "branch", "--list", "agent/*"], cwd=rproj)
         check("--archive keeps the worktree branch", "agent/x-builder" in br.stdout, br.stdout)
@@ -1027,9 +1031,9 @@ def main():
         ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
         rs = run([PY, os.path.join(plug, "hooks", "refresh_state.py"), "--print"], cwd=rproj, env=kenv)
         check("next session and STATE.md announce generation 2", "Generation 2" in ctx and "history/" in ctx and "Generation 2" in rs.stdout, ctx[:300] + rs.stdout[:200])
-        probe = "import sys; sys.path.insert(0, %r); import hooklib as H; print(H.classify('.agents/history/x/workarea/tasks.md'))"
+        probe = "import sys; sys.path.insert(0, %r); import hooklib as H; print(H.classify('.tksfw/history/x/workarea/tasks.md'))"
         r = run([PY, "-c", probe % os.path.join(plug, "hooks")], cwd=rproj, env=kenv)
-        check(".agents/history/ is never watched", r.stdout.strip() == "None", r.stdout)
+        check(".tksfw/history/ is never watched", r.stdout.strip() == "None", r.stdout)
         # clear mode with --keep-agents and --registry
         open(os.path.join(rproj, ".agents", "agents", "y-writer.toml"), "w").write('name = "y-writer"\ndescription = "d"\n')
         tR2 = next(json.load(open(os.path.join(rwa, ".hook-state", "sessions", f)))["token"] for f in os.listdir(os.path.join(rwa, ".hook-state", "sessions")))
@@ -1039,15 +1043,15 @@ def main():
         r = run([PY, ks, "project", "reset", "--keep-agents", "--registry", "--yes"], cwd=rproj, env=kenv)
         check("clear reset: ledgers deleted, agents kept, registry cleared, generation 3",
               r.returncode == 0 and not os.path.exists(os.path.join(rwa, f"lessons.{tR2}.yaml")) and os.path.isfile(os.path.join(rproj, ".agents", "agents", "y-writer.toml"))
-              and not os.path.exists(os.path.join(rwa, "deliverables.yaml")) and len(json.load(open(os.path.join(rproj, ".agents", ".tksfw.json")))["resets"]) == 2
+              and not os.path.exists(os.path.join(rwa, "deliverables.yaml")) and len(json.load(open(os.path.join(rproj, ".tksfw", ".tksfw.json")))["resets"]) == 2
               and "generation 3" in r.stdout, r.stdout + r.stderr)
         r = run([PY, home_np := os.path.join(work, "tools", "new_project.py"), rproj, "--update"], cwd=rproj, env=kenv)
-        check("project update preserves the resets record", len(json.load(open(os.path.join(rproj, ".agents", ".tksfw.json"))).get("resets", [])) == 2, r.stdout + r.stderr)
+        check("project update preserves the resets record", len(json.load(open(os.path.join(rproj, ".tksfw", ".tksfw.json"))).get("resets", [])) == 2, r.stdout + r.stderr)
 
         # 21 — ledger digest
         dgp = os.path.join(tmp, "digestp")
         run([PY, ks, "project", "init", dgp], cwd=tmp, env=kenv)
-        dwa = os.path.join(dgp, ".agents", "workarea")
+        dwa = os.path.join(dgp, ".tksfw", "workarea")
         run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=dgp, env=kenv, inp=json.dumps({"session_id": "SD", "turn_id": "d1", "source": "startup", "cwd": dgp}))
         tD = next(json.load(open(os.path.join(dwa, ".hook-state", "sessions", f)))["token"] for f in os.listdir(os.path.join(dwa, ".hook-state", "sessions")))
         own = f"    OwnerSessionId: {tD}\n    OwnerSessionUserName: carlos\n"
@@ -1093,7 +1097,7 @@ def main():
         r = run([PY, os.path.join(plug, "hooks", "track_edits.py"), "--phase", "prompt"], cwd=dgp, env=kenv, inp=json.dumps({"session_id": "SD", "turn_id": "d3", "cwd": dgp, "prompt": "x"}))
         check("prompt notice announces the new open issue and the failed gate", "New open issue Evis0002" in r.stdout and "Gate failed: AUDIT NON-CONFORMANT" in r.stdout, r.stdout[:400])
         # [state] limits honoured
-        mt = os.path.join(dgp, ".agents", "config.toml")
+        mt = os.path.join(dgp, ".tksfw", "config.toml")
         open(mt, "a").write("\n")
         txt = open(mt).read().replace("issues = 10", "issues = 1")
         open(mt, "w").write(txt)
@@ -1105,7 +1109,7 @@ def main():
         # 22 — Human in the Loop
         hp = os.path.join(tmp, "hilp")
         run([PY, ks, "project", "init", hp], cwd=tmp, env=kenv)
-        hwa = os.path.join(hp, ".agents", "workarea")
+        hwa = os.path.join(hp, ".tksfw", "workarea")
         run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=hp, env=kenv, inp=json.dumps({"session_id": "SH", "turn_id": "h1", "source": "startup", "cwd": hp}))
         tH = next(json.load(open(os.path.join(hwa, ".hook-state", "sessions", f)))["token"] for f in os.listdir(os.path.join(hwa, ".hook-state", "sessions")))
         ownH = f"    OwnerSessionId: {tH}\n    OwnerSessionUserName: carlos\n"
@@ -1150,7 +1154,7 @@ def main():
         r = run([PY, ks, "hil", "set", "--mode", "advisory", "--logic", "or", "--impact", "medium"], cwd=hp, env=kenv)
         check("ks hil set validates, rewrites [hil] and prints the effect line", r.returncode == 0 and "Impact >= MEDIUM OR Reversibility >= HARD (advisory)" in r.stdout and "→ applies to the next decision entry" in r.stdout, r.stdout)
         import tomllib as _tl
-        hil_tbl = _tl.load(open(os.path.join(hp, ".agents", "config.toml"), "rb"))["hil"]
+        hil_tbl = _tl.load(open(os.path.join(hp, ".tksfw", "config.toml"), "rb"))["hil"]
         check("[hil] table rewritten in place and config.toml still parses", hil_tbl == {"impact": "MEDIUM", "reversibility": "HARD", "logic": "or", "mode": "advisory"}, str(hil_tbl))
         r = run([PY, ks, "hil", "set", "--impact", "bogus"], cwd=hp, env=kenv)
         check("ks hil set rejects a bad level", r.returncode != 0 and "not in" in r.stderr + r.stdout, r.stderr)
@@ -1194,22 +1198,22 @@ def main():
         ip = os.path.join(tmp, "instp")
         r = run([PY, ks, "project", "init", ip], cwd=tmp, env=kenv)
         check("post-init: 'Recorded: install of v…' and plugin-mode next steps (no re-trust, ks doctor)",
-              re.search(r"INIT\s+3\.\d+\.\d+", r.stdout) and "recorded in .agents/.tksfw.json" in r.stdout and "nothing to write by hand" in r.stdout and "NEXT STEPS" in r.stdout
+              re.search(r"INIT\s+\d+\.\d+\.\d+", r.stdout) and "recorded in .tksfw/.tksfw.json" in r.stdout and "nothing to write by hand" in r.stdout and "NEXT STEPS" in r.stdout
               and "nothing to re-trust per project" in r.stdout and "Record the install/update" not in r.stdout, r.stdout)
-        man = json.load(open(os.path.join(ip, ".agents", ".tksfw.json")))
+        man = json.load(open(os.path.join(ip, ".tksfw", ".tksfw.json")))
         check("manifest installs[0] = init/plugin with operator and version", man["installs"][0]["action"] == "init" and man["installs"][0]["mode"] == "plugin"
               and man["installs"][0]["version"] == open(os.path.join(REPO, "VERSION")).read().strip() and man["installs"][0]["operator"], str(man.get("installs")))
         r = run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=ip, env=kenv, inp=json.dumps({"session_id": "SI", "turn_id": "i1", "source": "startup", "cwd": ip}))
         ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
         check("SessionStart on a fresh project: install line asks the model to log the install (Layer CORE)", "TKSfw installed v" in ctx and "Layer CORE" in ctx, ctx[:400])
-        tI = next(json.load(open(os.path.join(ip, ".agents", "workarea", ".hook-state", "sessions", f)))["token"] for f in os.listdir(os.path.join(ip, ".agents", "workarea", ".hook-state", "sessions")))
-        open(os.path.join(ip, ".agents", "workarea", f"changes.{tI}.yaml"), "w").write(
+        tI = next(json.load(open(os.path.join(ip, ".tksfw", "workarea", ".hook-state", "sessions", f)))["token"] for f in os.listdir(os.path.join(ip, ".tksfw", "workarea", ".hook-state", "sessions")))
+        open(os.path.join(ip, ".tksfw", "workarea", f"changes.{tI}.yaml"), "w").write(
             f"- Chng0001:\n    AuthorAgent: main\n    Model: m\n    Timestamp: \"2099-01-01 00:00:00\"\n    OwnerSessionId: {tI}\n    OwnerSessionUserName: carlos\n    Layer: METHOD\n    Title: \"TKSfw installed\"\n    Description: |-\n      x\n    StateBefore: |-\n      x\n    StateAfter: |-\n      y\n    Remarks: |-\n      x\n")
         r = run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=ip, env=kenv, inp=json.dumps({"session_id": "SI", "turn_id": "i2", "source": "resume", "cwd": ip}))
         ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
         check("install line disappears once a CORE-layer change is logged — a legacy `Layer: METHOD` entry counts (3.6.0 alias)", "not yet recorded" not in ctx, ctx[:300])
         vpy = os.path.join(plug, "skills", "yaml-log-entry", "assets", "validate_yaml_log.py")
-        shard = os.path.join(ip, ".agents", "workarea", f"changes.{tI}.yaml")
+        shard = os.path.join(ip, ".tksfw", "workarea", f"changes.{tI}.yaml")
         r = run([PY, vpy, shard], cwd=ip, env=kenv)
         check("validator accepts legacy Layer: METHOD in an existing ledger", r.returncode == 0, r.stdout + r.stderr)
         txt = open(shard).read()
@@ -1221,8 +1225,8 @@ def main():
         check("validator rejects an unknown Layer and names the enum with the alias note", r.returncode != 0 and "['ARCHETYPE', 'CORE', 'PROJECT']" in (r.stdout + r.stderr) and "legacy METHOD" in (r.stdout + r.stderr), r.stdout + r.stderr)
         open(shard, "w").write(txt)
         r = run([PY, ks, "project", "update", ip, "--force"], cwd=tmp, env=kenv)      # the test session above is still "active"
-        man = json.load(open(os.path.join(ip, ".agents", ".tksfw.json")))
-        check("project update appends installs[1] = update and says 'Recorded: update of v…'", len(man["installs"]) == 2 and man["installs"][1]["action"] == "update" and re.search(r"UPDATE\s+3\.\d+\.\d+", r.stdout) and "recorded in .agents/.tksfw.json" in r.stdout, r.stdout[-300:])
+        man = json.load(open(os.path.join(ip, ".tksfw", ".tksfw.json")))
+        check("project update appends installs[1] = update and says 'Recorded: update of v…'", len(man["installs"]) == 2 and man["installs"][1]["action"] == "update" and re.search(r"UPDATE\s+\d+\.\d+\.\d+", r.stdout) and "recorded in .tksfw/.tksfw.json" in r.stdout, r.stdout[-300:])
         fp2 = os.path.join(tmp, "instfull")
         r = run([PY, ks, "project", "init", fp2, "--full"], cwd=tmp, env=kenv)
         check("post-init in full mode: /hooks trust + retrust --ack steps", "/hooks and trust the project's hooks" in r.stdout and "ks harness retrust --ack" in r.stdout, r.stdout[-600:])
@@ -1230,7 +1234,7 @@ def main():
         # 24 — config.toml, routing tables, ks routing list, ks help
         cp3 = os.path.join(tmp, "cfg3")
         run([PY, ks, "project", "init", cp3], cwd=tmp, env=kenv)
-        check("project ships .agents/config.toml (no models.toml)", os.path.isfile(os.path.join(cp3, ".agents", "config.toml")) and not os.path.exists(os.path.join(cp3, ".agents", "models.toml")))
+        check("project ships .tksfw/config.toml (no models.toml)", os.path.isfile(os.path.join(cp3, ".tksfw", "config.toml")) and not os.path.exists(os.path.join(cp3, ".agents", "models.toml")))
         r = run([PY, ks, "routing", "list"], cwd=cp3, env=kenv)
         check("ks routing list: four tables, ibm-anthropic active via match, ibm-anthropic-cc marked default, models per tier",
               r.returncode == 0 and "5 tables" in r.stdout and re.search(r"ACTIVE\s+ibm-anthropic\s+via codex model_provider \(match\)", r.stdout) and "gpt-5.6-sol[1m]" in r.stdout
@@ -1238,7 +1242,7 @@ def main():
               and "google/gemini-flash-latest" in r.stdout and "anthropic/claude-opus-latest" in r.stdout and "match codex_model_provider=ibm" in r.stdout, r.stdout)
         rp = run([PY, ks, "routing", "list", "--plain"], cwd=cp3, env=kenv)
         check("ks routing list --plain: one record per table", rp.stdout.count("\ntable ") + rp.stdout.startswith("table ") == 5 and "flags=default" in rp.stdout and "research=claude-haiku-4-5:low" in rp.stdout, rp.stdout[:300])
-        bad = open(os.path.join(cp3, ".agents", "config.toml")).read().replace('default_routing = "ibm-anthropic-cc"', 'default_routing = "nope"')
+        bad = open(os.path.join(cp3, ".tksfw", "config.toml")).read().replace('default_routing = "ibm-anthropic-cc"', 'default_routing = "nope"')
         open(os.path.join(cp3, ".agents", "config.toml.bad"), "w").write(bad)
         r = run([PY, os.path.join(plug, "hooks", "route_model.py"), "--check"], cwd=cp3, env=kenv | {"TKSFW_MODELS_FILE": os.path.join(cp3, ".agents", "config.toml.bad")})
         check("routing check rejects a default_routing that names no table", r.returncode != 0 and "default_routing = 'nope' names no" in r.stdout, r.stdout)
@@ -1253,13 +1257,17 @@ def main():
         check("ibm-openai-cc: 1M gpt-5.6-terra for Claude Code", "gpt-5.6-terra[1m]" in r.stdout and "tier build" in r.stdout, r.stdout)
         run([PY, ks, "routing", "use", "ibm-anthropic-cc"], cwd=cp3, env=kenv)
         # legacy file name: readers accept models.toml; update renames it and keeps the pin
-        os.replace(os.path.join(cp3, ".agents", "config.toml"), os.path.join(cp3, ".agents", "models.toml"))
+        # (a real pre-3.0.0 project: everything still in .agents/)
+        shutil.move(os.path.join(cp3, ".tksfw", "workarea"), os.path.join(cp3, ".agents", "workarea"))
+        os.replace(os.path.join(cp3, ".tksfw", ".tksfw.json"), os.path.join(cp3, ".agents", ".tksfw.json"))
+        os.replace(os.path.join(cp3, ".tksfw", "config.toml"), os.path.join(cp3, ".agents", "models.toml"))
+        os.rmdir(os.path.join(cp3, ".tksfw"))
         r = run([PY, ks, "routing", "show"], cwd=cp3, env=kenv)
         check("legacy .agents/models.toml is still read", re.search(r"ROUTING\s+ibm-anthropic-cc", r.stdout) and "models.toml" in r.stdout, r.stdout)
         r = run([PY, ks, "project", "update", cp3, "--force"], cwd=tmp, env=kenv)
         check("ks project update renames models.toml → config.toml keeping the operator's content (pin survives)",
-              re.search(r"renamed\s+\.agents/models\.toml → \.agents/config\.toml", r.stdout) and os.path.isfile(os.path.join(cp3, ".agents", "config.toml"))
-              and not os.path.exists(os.path.join(cp3, ".agents", "models.toml")) and 'selected = "ibm-anthropic-cc"' in open(os.path.join(cp3, ".agents", "config.toml")).read(), r.stdout)
+              re.search(r"renamed\s+\.agents/models\.toml → \.tksfw/config\.toml", r.stdout) and os.path.isfile(os.path.join(cp3, ".tksfw", "config.toml"))
+              and not os.path.exists(os.path.join(cp3, ".agents", "models.toml")) and 'selected = "ibm-anthropic-cc"' in open(os.path.join(cp3, ".tksfw", "config.toml")).read(), r.stdout)
         r = run([PY, ks, "help"], cwd=cp3, env=kenv)
         r2 = run([PY, ks, "help", "routing"], cwd=cp3, env=kenv)
         r3 = run([PY, ks, "ledger", "--help"], cwd=cp3, env=kenv)
@@ -1330,7 +1338,7 @@ def main():
         mtok = re.search(r"export TKSFW_SESSION=([0-9A-Za-z]{8})", envtxt)
         check("SessionStart exports TKSFW_SESSION through CLAUDE_ENV_FILE", bool(mtok), envtxt)
         ctok = mtok.group(1) if mtok else ""
-        recs = {json.load(open(os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions", f)))["token"]: json.load(open(os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions", f))) for f in os.listdir(os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions"))}
+        recs = {json.load(open(os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions", f)))["token"]: json.load(open(os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions", f))) for f in os.listdir(os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions"))}
         check("session records carry the host", all(r.get("host") == "mac1" for r in recs.values()), str(recs))
         xtok = next(t for t, r in recs.items() if r["harness"] == "codex")
         r = run([PY, ks, "project", "status"], cwd=sp, env=xenv)
@@ -1350,8 +1358,8 @@ def main():
         check("--session resolves via TKSFW_SESSION; override written; /model hint; Claude Code caveat",
               r.returncode == 0 and f"session {ctok} (claude) → ibm-openai-cc — THIS SESSION ONLY" in r.stdout and "/model gpt-5.6-sol[1m]" in r.stdout
               and "custom agents keep the project-wide frontmatter model" in r.stdout
-              and json.load(open(os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions", ctok + ".json"))).get("routing") == "ibm-openai-cc", r.stdout + r.stderr)
-        cfgtxt = open(os.path.join(sp, ".agents", "config.toml")).read()
+              and json.load(open(os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions", ctok + ".json"))).get("routing") == "ibm-openai-cc", r.stdout + r.stderr)
+        cfgtxt = open(os.path.join(sp, ".tksfw", "config.toml")).read()
         check("session override leaves config.toml unpinned", not re.search(r"^selected\s*=", cfgtxt, re.M), cfgtxt[:300])
         r = run([PY, os.path.join(plug, "hooks", "route_model.py")], cwd=sp, env=cenv,
                 inp=json.dumps({"session_id": "C1", "prompt_id": "p2", "hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": "Explore", "prompt": "p"}, "cwd": sp}))
@@ -1372,16 +1380,16 @@ def main():
               re.search(rf"SESSION\s+{ctok} claude", r.stdout) and "override ibm-openai-cc" in r.stdout and re.search(r"ROUTING\s+ibm-openai-cc\s+via session override .* harness claude", r.stdout), r.stdout)
         r = run([PY, os.path.join(plug, "hooks", "refresh_state.py"), "--print"], cwd=sp, env=cenv)
         # STATE.md Sessions section lists shards only; write one entry for C1 so the token appears
-        open(os.path.join(sp, ".agents", "workarea", f"lessons.{ctok}.yaml"), "w").write(f"- Lssn0001:\n    AuthorAgent: main\n    Model: m\n    Timestamp: \"2026-09-10 09:00:00\"\n    OwnerSessionId: {ctok}\n    OwnerSessionUserName: carlos\n    Title: \"t\"\n    Description: |-\n      x\n    Remarks: |-\n      x\n")
+        open(os.path.join(sp, ".tksfw", "workarea", f"lessons.{ctok}.yaml"), "w").write(f"- Lssn0001:\n    AuthorAgent: main\n    Model: m\n    Timestamp: \"2026-09-10 09:00:00\"\n    OwnerSessionId: {ctok}\n    OwnerSessionUserName: carlos\n    Title: \"t\"\n    Description: |-\n      x\n    Remarks: |-\n      x\n")
         r = run([PY, os.path.join(plug, "hooks", "refresh_state.py"), "--print"], cwd=sp, env=cenv)
         check("STATE.md Sessions shows the routing override and host", f"routing override [routing.ibm-openai-cc]" in r.stdout and "mac1" in r.stdout, r.stdout[-600:])
         r = run([PY, ks, "routing", "use", "--clear", "--session", ctok], cwd=sp, env=xenv)
         check("--clear --session removes the override", r.returncode == 0 and "override cleared (was ibm-openai-cc)" in r.stdout
-              and "routing" not in json.load(open(os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions", ctok + ".json"))), r.stdout + r.stderr)
+              and "routing" not in json.load(open(os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions", ctok + ".json"))), r.stdout + r.stderr)
         r = run([PY, ks, "routing", "use", "ibm-openai-cc", "--force"], cwd=sp, env=xenv)
-        check("--force switches the project for all sessions", r.returncode == 0 and 'selected = "ibm-openai-cc"' in open(os.path.join(sp, ".agents", "config.toml")).read(), r.stdout + r.stderr)
+        check("--force switches the project for all sessions", r.returncode == 0 and 'selected = "ibm-openai-cc"' in open(os.path.join(sp, ".tksfw", "config.toml")).read(), r.stdout + r.stderr)
         # one active session on this host by this operator → resolved without env
-        os.remove(os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions", xtok + ".json"))
+        os.remove(os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions", xtok + ".json"))
         r = run([PY, ks, "project", "status"], cwd=sp, env=xenv)
         check("single candidate → 'probably yours' marker", "← probably yours (only session on this host by you)" in r.stdout, r.stdout)
         # 3.4.1 — spawning an undefined agent is denied with the fix; a bare role name is called out; built-ins pass
@@ -1403,7 +1411,7 @@ def main():
         r = run([PY, ks, "routing", "resolve", "never-defined-builder"], cwd=sp, env=xenv)
         check("ks routing resolve answers for an undefined name (informational, no existence check)", r.returncode == 0 and "never-defined-builder" in r.stdout and "tier build" in r.stdout, r.stdout)
         # 27 — 3.5.0: SessionEnd ends a session at once; harness detected for Claude SessionStart; sessions close
-        sdir = os.path.join(sp, ".agents", "workarea", ".hook-state", "sessions")      # only C1 survives section 26
+        sdir = os.path.join(sp, ".tksfw", "workarea", ".hook-state", "sessions")      # only C1 survives section 26
         c2env = dict(cenv); c2env["CLAUDE_PROJECT_DIR"] = sp
         run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=sp, env=c2env, inp=json.dumps({"session_id": "C2", "source": "startup", "cwd": sp}))
         recs = {json.load(open(os.path.join(sdir, f)))["token"]: json.load(open(os.path.join(sdir, f))) for f in os.listdir(sdir) if f.endswith(".json")}
@@ -1447,7 +1455,7 @@ def main():
         r = run([PY, ks, "project", "sessions", "--json"], cwd=sp, env=xenv)
         check("ks project sessions --json", r.returncode == 0 and json.loads(r.stdout)["ended_recently"] == 2 and json.loads(r.stdout)["active"] == [], r.stdout[:200])
         r = run([PY, ks, "doctor"], cwd=sp, env=xenv)
-        check("doctor: version line ok when project == installed", re.search(r"[✓] version project 3\.\d+\.\d+ / installed", r.stdout) is not None, r.stdout[-600:])
+        check("doctor: version line ok when project == installed", re.search(r"[✓] version project \d+\.\d+\.\d+ / installed", r.stdout) is not None, r.stdout[-600:])
 
         agents_md = open(os.path.join(REPO, "template", "AGENTS.md"), encoding="utf-8").read()   # the kernel itself, not the project copy (a test appends to that)
         check("AGENTS.md keeps the naming kernel and points to define-agent",
@@ -1548,14 +1556,14 @@ def main():
         check("STATE.md lists the layer edit under un-logged edits", "layer: KS_SPEC.md" in r.stdout, r.stdout[-600:])
         # config tier: pin, missing, L4 alone, clear; ks verbs; update keeps the stanza
         r = run([PY, ks, "layers", "pin", "--spec", "docs/brief.md"], cwd=lp, env=kenv)
-        man = json.load(open(os.path.join(lp, ".agents", ".tksfw.json")))
+        man = json.load(open(os.path.join(lp, ".tksfw", ".tksfw.json")))
         check("ks layers pin writes the manifest stanza (key spec) and prints the effect line", r.returncode == 0 and man.get("layers") == {"spec": "docs/brief.md"} and "Layer: CORE" in r.stdout, r.stdout + r.stderr)
         r = run([PY, ks, "layers", "resolve", "--json"], cwd=lp, env=kenv)
         d = json.loads(r.stdout)
         check("declared but missing L4 → exit 4, status missing, source config; L3 still by convention",
               r.returncode == 4 and d["layers"][1] == d["layers"][1] | {"path": "docs/brief.md", "source": "config", "exists": False, "journal_status": "missing"} and d["layers"][0]["source"] == "convention", r.stdout[:500])
         b = run([PY, L_HOOK, "section"], cwd=lp, env=kenv).stdout
-        check("section names the missing declaration and how to fix it", "declared in .agents/.tksfw.json but missing" in b and "ks layers pin" in b, b)
+        check("section names the missing declaration and how to fix it", "declared in .tksfw/.tksfw.json but missing" in b and "ks layers pin" in b, b)
         os.makedirs(os.path.join(lp, "docs"), exist_ok=True)
         open(os.path.join(lp, "docs", "brief.md"), "w").write("# Brief\n")
         r = run([PY, ks, "layers", "resolve"], cwd=lp, env=kenv)
@@ -1565,20 +1573,20 @@ def main():
         r = run([PY, ks, "layers", "pin", "--archetype", "../outside.md"], cwd=lp, env=kenv)
         check("pin refuses a path outside the project", r.returncode != 0 and "project-relative" in r.stderr, r.stderr)
         r = run([PY, os.path.join(plug, "skills", "tksfw-init", "assets", "new_project.py"), lp, "--update", "--no-sync"], cwd=tmp, env=kenv)
-        man = json.load(open(os.path.join(lp, ".agents", ".tksfw.json")))
+        man = json.load(open(os.path.join(lp, ".tksfw", ".tksfw.json")))
         check("new_project --update preserves the layers stanza", r.returncode == 0 and man.get("layers") == {"spec": "docs/brief.md"}, r.stdout[-300:] + str(man.get("layers")))
         r = run([PY, ks, "project", "status"], cwd=lp, env=kenv)
         check("ks project status prints the layers block (CORE first, names) and the spec title as project name", re.search(r"layers\s+CORE\s+AGENTS.md", r.stdout) and re.search(r"ARCHETYPE\s+KS_PROJECT.md", r.stdout) and re.search(r"SPEC\s+docs/brief.md", r.stdout) and "Brief" in r.stdout.splitlines()[0], r.stdout)
         # 3.6.0 — legacy manifest keys l3/l4 and flags --l3/--l4 keep working; pin replaces the legacy key
         man["layers"] = {"l4": "docs/brief.md"}
-        json.dump(man, open(os.path.join(lp, ".agents", ".tksfw.json"), "w"), indent=2)
+        json.dump(man, open(os.path.join(lp, ".tksfw", ".tksfw.json"), "w"), indent=2)
         r = run([PY, ks, "layers", "resolve", "--json"], cwd=lp, env=kenv)
         d = json.loads(r.stdout)
         check("legacy manifest key l4 still resolves as the spec (source config)", r.returncode == 0 and d["layers"][1]["path"] == "docs/brief.md" and d["layers"][1]["source"] == "config" and d["layers"][1]["layer"] == "spec", r.stdout[:400])
         r = run([PY, ks, "layers", "resolve", "--l4", "KS_SPEC.md", "--json"], cwd=lp, env=kenv)
         check("legacy flag --l4 still accepted", json.loads(r.stdout)["layers"][1]["path"] == "KS_SPEC.md" and json.loads(r.stdout)["layers"][1]["source"] == "args", r.stdout[:300])
         r = run([PY, ks, "layers", "pin", "--spec", "docs/brief.md"], cwd=lp, env=kenv)
-        man = json.load(open(os.path.join(lp, ".agents", ".tksfw.json")))
+        man = json.load(open(os.path.join(lp, ".tksfw", ".tksfw.json")))
         check("pin --spec replaces a legacy l4 key instead of duplicating it", man.get("layers") == {"spec": "docs/brief.md"}, str(man.get("layers")))
         r = run([PY, os.path.join(plug, "hooks", "track_edits.py")], cwd=lp, env=kenv, inp=json.dumps({"session_id": "L4", "turn_id": "l3", "hook_event_name": "PostToolUse", "tool_name": "Write", "cwd": lp, "tool_input": {"file_path": os.path.join(lp, "docs", "brief.md")}}))
         with open(os.path.join(lp, "docs", "brief.md"), "a") as fh:
@@ -1591,7 +1599,7 @@ def main():
         os.remove(os.path.join(lp, "KS_PROJECT.md"))
         r = run([PY, ks, "layers", "resolve", "--json"], cwd=lp, env=kenv)
         d = json.loads(r.stdout)
-        check("after --clear and without an archetype: the spec alone by convention is valid (exit 0, one row)", r.returncode == 0 and "layers" not in json.load(open(os.path.join(lp, ".agents", ".tksfw.json"))) and [e["layer"] for e in d["layers"]] == ["spec"], r.stdout[:300])
+        check("after --clear and without an archetype: the spec alone by convention is valid (exit 0, one row)", r.returncode == 0 and "layers" not in json.load(open(os.path.join(lp, ".tksfw", ".tksfw.json"))) and [e["layer"] for e in d["layers"]] == ["spec"], r.stdout[:300])
         check("section for the spec alone says Read Spec", "Read Spec in full" in run([PY, L_HOOK, "section"], cwd=lp, env=kenv).stdout)
         open(os.path.join(lp, "KS_PROJECT.md"), "w").write("---\nks_layer: spec\n---\n# Wrong marker\n")
         r = run([PY, ks, "layers", "resolve", "--json"], cwd=lp, env=kenv)
@@ -1612,7 +1620,7 @@ def main():
         open(os.path.join(stale, "ks-start.md"), "w").write("old prompt\n")
         open(os.path.join(stale, "edited.md"), "w").write("edited by the operator\n")
         import hashlib as _hl
-        mfp = os.path.join(lp, ".agents", ".tksfw.json")
+        mfp = os.path.join(lp, ".tksfw", ".tksfw.json")
         mf = json.load(open(mfp))
         mf["files"][".codex/prompts/ks-start.md"] = _hl.sha256(b"old prompt\n").hexdigest()
         mf["files"][".codex/prompts/edited.md"] = "0" * 64
@@ -1627,6 +1635,9 @@ def main():
               and "`KS_PROJECT.md` (ARCHETYPE) + `KS_SPEC.md` (PROJECT spec)" in agents_md and "_project-archetype.md" not in agents_md and "_project.md" not in agents_md
               and not re.search(r"\bL[1-4]\b", agents_md) and "METHOD" not in agents_md and "(CORE | ARCHETYPE | PROJECT)" in agents_md
               and len(agents_md.encode()) < 19000, str(len(agents_md.encode())))
+
+    out, _ = layout_suite.communicate(timeout=300)
+    check("layout and migration suite (tests/test_layout.py)", layout_suite.returncode == 0 and "ALL PASSED" in out, out[-1500:])
 
     # 6 — committed plugin copy is current
     r = run([PY, os.path.join(REPO, "tools", "build_plugin.py"), "--check"])

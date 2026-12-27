@@ -1,6 +1,6 @@
 # YAML ledger schemas — authoritative reference
 
-Source of truth for the **shape** of every file under `.agents/workarea/*.yaml`. `AGENTS.md § YAML-based
+Source of truth for the **shape** of every file under `.tksfw/workarea/*.yaml`. `AGENTS.md § YAML-based
 Logs` owns the *triggers* (when to log) and points here for the *schemas* (what to write). The
 `PostToolUse` hook validates every ledger write against these schemas via `assets/validate_yaml_log.py`,
 so a non-conformant entry is blocked at write time. When you extend a schema or enum here, update the
@@ -11,7 +11,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 - Each file is a YAML **list of single-key mappings**: the entry ID is the key, its fields are the nested mapping (this keeps entries foldable in editors).
 - Ledger IDs are random base62 strings of 8 characters; Handoff IDs are `<base62-8>-<BEGIN|END>`. Mint them with `assets/new_entry_id.py` — never invent an ID or a timestamp.
 - Timestamps use `"YYYY-MM-DD hh:mm:ss"` (quoted). Decisions use `LastUpdate`, every other ledger uses `Timestamp`.
-- **Partitioning (1.7.0):** ledgers are split per session: a session writes only `<ledger>.<token>.yaml` for changes, lessons, handoffs, events and decisions (`.agents/workarea/changes.7Kd2Rf9Q.yaml` …); every other shard and the unsuffixed legacy `<ledger>.yaml` are read-only (the PostToolUse hook rejects writes). All readers merge the shards. `deliverables.yaml` (registry) and `tasks.md` (plan) stay single files. Decisions are therefore append-only: `Status` is the initial status; transitions are `events` entries of `EventType: DECISION` with `DecisionID: <decision>` — the latest one is the effective status (STATE.md, `cross_check`, `find --refs`). Why: with a sync service (Box, Dropbox) between machines, two writers of one file produce duplicated "conflict copy" files that no hook can see; one writer per file removes the collision.
+- **Partitioning (1.7.0):** ledgers are split per session: a session writes only `<ledger>.<token>.yaml` for changes, lessons, handoffs, events and decisions (`.tksfw/workarea/changes.7Kd2Rf9Q.yaml` …); every other shard and the unsuffixed legacy `<ledger>.yaml` are read-only (the PostToolUse hook rejects writes). All readers merge the shards. `deliverables.yaml` (registry) and `tasks.md` (plan) stay single files. Decisions are therefore append-only: `Status` is the initial status; transitions are `events` entries of `EventType: DECISION` with `DecisionID: <decision>` — the latest one is the effective status (STATE.md, `cross_check`, `find --refs`). Why: with a sync service (Box, Dropbox) between machines, two writers of one file produce duplicated "conflict copy" files that no hook can see; one writer per file removes the collision.
 - **Ownership (1.4.0):** every new entry in every ledger and in the registry carries `OwnerSessionId` (the 8-char base62 session token the SessionStart hook shows in context) and `OwnerSessionUserName` (the operator, configured once per user in `~/.config/tksfw/user.toml` — `python3 tools/new_project.py --set-operator "<name>"` or `tksfw-init`; `TKSFW_USER` overrides, `git config user.name` is the reported fallback; the value is shown at session start). They make entries attributable across parallel sessions and let the hook block lost updates. Required for new entries (the PostToolUse hook enforces it for the IDs a write adds); entries older than 1.4.0 are accepted without them and never rewritten. `assets/new_entry_id.py --stamp` prints both.
 - `Title` fields are at most 80 characters.
 - Memo-like fields (any free-prose field that can run long or span lines) MUST use the literal block scalar `|-` so content is preserved verbatim and stays foldable; short single-line fields remain inline; the block body must be indented consistently under its key (4 spaces for fields, 6 for block bodies, as in the examples).
@@ -20,7 +20,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 - Ensure YAML integrity of each entry before adding it, and of the whole file after adding it (`assets/validate_yaml_log.py`).
 - If a log file predates this specification, normalize it deliberately to the schema below before appending; do not run a blind converter that could downgrade an already-conformant ledger.
 
-## Archives (`.agents/workarea/archive/`)
+## Archives (`.tksfw/workarea/archive/`)
 
 - One cumulative, **append-only** archive per ledger type — `archive/changes.yaml`, `archive/lessons.yaml`, `archive/handoffs.yaml`, `archive/events.yaml`, `archive/decisions.yaml` — plus `archive/tasks.md` for the plan. Same schema as the live file; entries move verbatim (owner fields preserved); the validator infers the kind from the filename.
 - Move protocol: append to the archive first, then remove from the live file. The PostToolUse hook accepts an ID leaving a live ledger only when it is already present in `archive/<same ledger>`; an archive never loses an ID.
@@ -30,7 +30,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 - File Format: YAML
 - Update Type: Append-only
-- Location: `.agents/workarea/changes.<session-token>.yaml` (one shard per session; legacy `changes.yaml` read-only)
+- Location: `.tksfw/workarea/changes.<session-token>.yaml` (one shard per session; legacy `changes.yaml` read-only)
 - File Schema:
 	- ChangeID: random base62 string of 8 characters.
 		- AuthorAgent: Agent name
@@ -69,11 +69,11 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 - Clarifications:
 	- The Change Log records changes to **anything in the workspace**, not only project deliverables. `Layer` classifies the scope so the single ledger stays filterable. This lifts the earlier deliverable-only reading — framework and method work is logged here too.
 	- `Layer` reuses the layer model (CORE · ARCHETYPE · PROJECT) and the skill Group A–B taxonomy, so classification is mechanical (not a per-change judgment). See the table below.
-	- The internal working files under `.agents/workarea/` (the ledgers themselves, `STATE.md`, `tasks*.md`, the deliverables registry) are process bookkeeping, **not** loggable changes — do not create Change Log entries for editing them.
+	- The internal working files under `.tksfw/workarea/` (the ledgers themselves, `STATE.md`, `tasks*.md`, the deliverables registry) are process bookkeeping, **not** loggable changes — do not create Change Log entries for editing them.
 
 | Layer       | Covers                                                                                                                                                 | Reuse boundary                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `CORE`      | `AGENTS.md`, Group-A skills (`yaml-log-entry`, `register-deliverables`, `verify-integrity`, `verify-sources`), `.agents/hooks/**`, `.agents/config.toml`, `.codex/config.toml`, `.claude/settings.json` | Reusable across **all** projects                |
+| `CORE`      | `AGENTS.md`, Group-A skills (`yaml-log-entry`, `register-deliverables`, `verify-integrity`, `verify-sources`), `.agents/hooks/**`, `.tksfw/config.toml`, `.codex/config.toml`, `.claude/settings.json` | Reusable across **all** projects                |
 | `ARCHETYPE` | `KS_PROJECT.md` (the archetype), Group-B skills, reusable engine/pipeline scaffolding                                                                 | Reusable across instances of **this archetype** |
 | `PROJECT`   | `KS_SPEC.md` (the project spec), the deliverables, instance-specific data/topology/prices                                                              | **This instance** only                          |
 
@@ -81,7 +81,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 - File Format: YAML
 - Update Type: Mutable log (NOT append-only)
-- Location: `.agents/workarea/decisions.<session-token>.yaml` (one shard per session; legacy `decisions.yaml` read-only). Append-only since 1.7.0: status transitions are DECISION events with `DecisionID`.
+- Location: `.tksfw/workarea/decisions.<session-token>.yaml` (one shard per session; legacy `decisions.yaml` read-only). Append-only since 1.7.0: status transitions are DECISION events with `DecisionID`.
 - File Schema:
 	- DecisionID: random base62 string of 8 characters.
 		- AuthorAgent: Agent name
@@ -185,7 +185,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 - File Format: YAML
 - Update Type: Append-only
-- Location: `.agents/workarea/lessons.<session-token>.yaml` (one shard per session; legacy `lessons.yaml` read-only)
+- Location: `.tksfw/workarea/lessons.<session-token>.yaml` (one shard per session; legacy `lessons.yaml` read-only)
 - File Schema:
 	- LessonID: random base62 string of 8 characters.
 		- AuthorAgent: Agent name
@@ -222,7 +222,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 - File Format: YAML
 - Update Type: Append-only
-- Location: `.agents/workarea/handoffs.<session-token>.yaml` (one shard per session; legacy `handoffs.yaml` read-only)
+- Location: `.tksfw/workarea/handoffs.<session-token>.yaml` (one shard per session; legacy `handoffs.yaml` read-only)
 - File Schema:
 	- HandoffID: <random base62 string of 8 characters>-< HandoffState >.
 		- EventID: reference to the corresponding `events.yaml` entry.
@@ -309,7 +309,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 - File Format: YAML
 - Update Type: Append-only
-- Location: `.agents/workarea/events.<session-token>.yaml` (one shard per session; legacy `events.yaml` read-only)
+- Location: `.tksfw/workarea/events.<session-token>.yaml` (one shard per session; legacy `events.yaml` read-only)
 - File Schema:
 	- EventID: random base62 string of 8 characters.
 		- TaskID: reference to the corresponding `tasks.md` entry.
@@ -365,7 +365,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 - File Format: YAML
 - Update Type: Mutable manifest (re-edit when the deliverable set changes) — NOT append-only, and it has no `Timestamp`. It is a registry, not a ledger.
-- Location: `.agents/workarea/deliverables.yaml`
+- Location: `.tksfw/workarea/deliverables.yaml`
 - Purpose: the single source of truth for "what is a deliverable" in this project. Read by the `Stop` hook (to flag un-logged deliverable edits), `dod_checks.py`, and the `verify-deliverables` skill. This keeps the method-bound tooling free of any project/archetype-specific deliverable naming — the naming lives here, as instance data, and is populated by the `register-deliverables` skill.
 - File Schema:
 	- DeliverableID: short alphanumeric id, `^[A-Za-z0-9]{1,32}$` (e.g. `REPORT`, `CODE`). No `.`, `_`, or `-`. Folder deliverables still take an alphanumeric id; their folder-ness lives in the `Path` glob.

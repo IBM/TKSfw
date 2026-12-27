@@ -1,4 +1,4 @@
-# Model routing (`.agents/config.toml`)
+# Model routing (`.tksfw/config.toml`)
 
 Model IDs are configuration, not method. `AGENTS.md` speaks only in **tiers**; one file per project
 maps tiers to the models of the provider the session is connected to; a hook applies the mapping at
@@ -77,7 +77,7 @@ file at a mirror path is reported as a conflict and never touched; deleting a so
 | | `ks routing use <table>` | `ks routing use <table> --session [token]` |
 |---|---|---|
 | Scope | every session of the project, at its next spawn | one session, at its next spawn |
-| Storage | `selected` in `.agents/config.toml` | `routing` in that session's record |
+| Storage | `selected` in `.tksfw/config.toml` | `routing` in that session's record |
 | Guard | refuses while other sessions are active or agents are live; `--force` switches them all | none needed |
 | Notice | every other session: "Model routing now X — was Y" | that session only: "… via session override — THIS SESSION ONLY" |
 | Main-session model | written to `.claude/settings.local.json` / `.codex/config.toml` for the next launch, `/model` line printed | `/model` line printed; launch defaults untouched |
@@ -130,7 +130,7 @@ file: `.codex/agents/<name>.toml` and `.claude/agents/<name>.md` are generated f
 ## Changing models mid-session
 
 1. Wait for running subagents to finish.
-2. Edit `.agents/config.toml` (the hash hook journals this as a CORE-layer edit → `changes.yaml`).
+2. Edit `.tksfw/config.toml` (the hash hook journals this as a CORE-layer edit → `changes.yaml`).
 3. `python3 .agents/hooks/sync_harness.py --models` to re-render every agent mirror with the new
    models (in plugin-mode projects, re-save each `.agents/agents/*.toml` instead — the hook renders).
 4. Next spawn uses the new mapping. No restart; the hook **script** is unchanged, so Codex needs no

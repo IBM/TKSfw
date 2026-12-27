@@ -12,7 +12,7 @@ that cross-file resolution is `cross_check.py`'s job. Two severities (since 1.3.
          only reports them (systemMessage); STATE.md and verify-integrity keep counting them.
 
 Exit codes: 0 clean · 1 warnings only · 2 errors.   `--json` prints {"errors": [...], "warnings": [...]}.
-Usage: python3 tasks_lint.py [<tasks.md>] [--json]   (defaults to .agents/workarea/tasks.md)
+Usage: python3 tasks_lint.py [<tasks.md>] [--json]   (defaults to .tksfw/workarea/tasks.md)
 Std lib only.
 """
 import json
@@ -20,9 +20,9 @@ import sys, os
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import layout  # noqa: E402
 from tasks_parse import parse_tasks   # shared single parser
 
-DEFAULT_TASKS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "workarea", "tasks.md"))
 
 
 def lint_split(text):
@@ -61,7 +61,7 @@ def lint(text):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    path = args[0] if args else DEFAULT_TASKS
+    path = args[0] if args else os.path.join(layout.resolve(layout.project_root()).workarea, "tasks.md")
     try:
         text = open(path, encoding="utf-8").read()
     except OSError as e:

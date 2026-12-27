@@ -60,7 +60,7 @@
 - Before delegating any plan step, check `.agents/agents/` (harness-neutral definitions) for a matching agent by role. The spawn's agent type is the agent's **full name** (`<family>-<role>`), never a bare role or tier — the hook denies spawns of undefined agents.
 	- If an existing agent's scope partially matches, update its definition rather than reuse or duplicate.
 	- Agent definitions should never carry task history. History lives only in the ledger.
-- If none exists, create `.agents/agents/<agent-name>.toml` — **load the `define-agent` skill first** (it owns fields, naming and the validator; the PostToolUse hook blocks a non-conforming file). Never write `model`/`model_reasoning_effort`: models are routed by **tier** from `.agents/config.toml` (`research` = search/read-only, `build` = implementation, `judge` = planning/judgement/validation); the `-<role>` suffix selects the tier via `[roles]`; the hooks render the model into the harness copies and apply it at every spawn (unknown role → refused).
+- If none exists, create `.agents/agents/<agent-name>.toml` — **load the `define-agent` skill first** (it owns fields, naming and the validator; the PostToolUse hook blocks a non-conforming file). Never write `model`/`model_reasoning_effort`: models are routed by **tier** from `.tksfw/config.toml` (`research` = search/read-only, `build` = implementation, `judge` = planning/judgement/validation); the `-<role>` suffix selects the tier via `[roles]`; the hooks render the model into the harness copies and apply it at every spawn (unknown role → refused).
 - Never delegate to the `judge` tier unless the task involves planning or architectural thinking, or judgment/validation.
 - Never write a model ID in an agent file or in this document (change procedure: `delegate-work` skill); record the model the hook reports in the Handoff/Event `Model` field.
 - Try to constrain each subagent to just one task for focused execution, improved traceability, and optimized handoffs.
@@ -74,17 +74,17 @@
 
 #### Agent Naming
 
-- Pattern `<family>-<role>`: lowercase, hyphens, ≤ 3 tokens; `<role>` is mandatory and MUST be a key of `[roles]` in `.agents/config.toml` (`planner`, `builder`, `reviewer`, `validator`, `researcher`, `fetcher`, `writer`); `<family>` only to disambiguate. Function, not identity — never names or codenames. Full convention and examples: `define-agent` skill, `references/naming.md`.
+- Pattern `<family>-<role>`: lowercase, hyphens, ≤ 3 tokens; `<role>` is mandatory and MUST be a key of `[roles]` in `.tksfw/config.toml` (`planner`, `builder`, `reviewer`, `validator`, `researcher`, `fetcher`, `writer`); `<family>` only to disambiguate. Function, not identity — never names or codenames. Full convention and examples: `define-agent` skill, `references/naming.md`.
 - Reserved name `main`: the root session — the only non-subagent and the sole spawner — is `main` in all logs (`AuthorAgent`/`TargetAgent`); no agent definition may use it. When `main` acts as orchestrator it still logs as `main`.
 - Names key the Handoff and Event logs (`AgentName`): a rename is a logged change (`changes.yaml`), never a casual edit.
 
 ### Task Management
 
-1. **Plan First**: Write plan to `.agents/workarea/tasks.md` with checkable items
+1. **Plan First**: Write plan to `.tksfw/workarea/tasks.md` with checkable items
 2. **Verify Plan**: Check in before starting implementation
 3. **Track Progress**: Mark items complete as you go
 4. **Explain Changes**: High-level summary at each step
-5. **Document Results**: Add review section to `.agents/workarea/tasks.md`
+5. **Document Results**: Add review section to `.tksfw/workarea/tasks.md`
 6. **Capture Lessons**: Update `lessons.yaml` after corrections
 7. **Record Decisions**: Log a `decisions.yaml` entry whenever you make a non-trivial, hard-to-reverse, or architecture-shaping choice — anything a reviewer would later ask "why was it done this way?" about.
 	- This is a semantic trigger (like lessons): no hook can detect a missing decision, so it is on you to record it when the choice is made, not reconstruct it later.
@@ -93,7 +93,7 @@
 
 ### Human in the Loop
 - A decision at or above the **HIL threshold** is confirmed by the operator **before it takes effect** (ask, then `ConfirmationType: OPERATOR`); below it `AUTO-MODE` is allowed and still logged.
-- Threshold = configuration: `[hil]` in `.agents/config.toml`, default `Impact ≥ HIGH` **or** `Reversibility ≥ HARD`, `mode = enforce` (a non-compliant new entry is rejected). `ks hil set …` changes it live.
+- Threshold = configuration: `[hil]` in `.tksfw/config.toml`, default `Impact ≥ HIGH` **or** `Reversibility ≥ HARD`, `mode = enforce` (a non-compliant new entry is rejected). `ks hil set …` changes it live.
 - Workers never accept above-threshold decisions: leave `Status: OPEN` and return; `main` asks the operator and logs the `ACCEPTED` transition. STATE.md marks them "NEEDS OPERATOR CONFIRMATION".
 
 ### Tools
@@ -116,50 +116,51 @@
 #### Instruction Layers
 
 - Layers, by name: **CORE** = this file (reusable) · **ARCHETYPE** = `KS_PROJECT.md` (what kind of project, how such projects run) · **PROJECT** = `KS_SPEC.md` (what this project must deliver).
-- The session-start block lists the project layers present (or pinned under `layers` in `.agents/.tksfw.json`). **Read them in full before planning or executing**; re-read any marked *changed*. Spec overrides archetype; **neither overrides this file or the method** — on a conflict follow the method and log a `decisions.yaml` entry titled `Layer conflict: …` (Scope: layer, rule, resolution).
+- **No TKSfw session-start block in context?** Plugin missing or older than this project: tell the operator, write no ledgers.
+- The session-start block lists the project layers present (or pinned under `layers` in `.tksfw/.tksfw.json`). **Read them in full before planning or executing**; re-read any marked *changed*. Spec overrides archetype; **neither overrides this file or the method** — on a conflict follow the method and log a `decisions.yaml` entry titled `Layer conflict: …` (Scope: layer, rule, resolution).
 - Start execution as the archetype prescribes with the `ks-start` skill; re-read edited instructions with `ks-reload`. Edits: archetype = `Layer: ARCHETYPE`, spec = `PROJECT`.
 
 #### Activity Plan
 
-- `.agents/workarea/tasks.md` (Markdown) is the plan: live progress feedback, the resume point between sessions on any harness, and audit evidence. **Load the `yaml-log-entry` skill before writing it** (`references/tasks.md`: line grammar, evidence rules, archive procedure); the PostToolUse hook rejects malformed lines.
+- `.tksfw/workarea/tasks.md` (Markdown) is the plan: live progress feedback, the resume point between sessions on any harness, and audit evidence. **Load the `yaml-log-entry` skill before writing it** (`references/tasks.md`: line grammar, evidence rules, archive procedure); the PostToolUse hook rejects malformed lines.
 - **Ordering:** TaskIDs are random base62 and carry NO order. Sequence and dependency come from document order — top-to-bottom, sub-tasks nested under their parent; the "next" task is the first non-`COMPLETED` item read top-down. Never infer order from IDs or timestamps.
 - **One plan, one writer:** `tasks.md` is not partitioned (order is document order). When several sessions share a project, only the session that opened the current phase edits it; another session proposes a task via an `events` entry (`EventType: TASK`, `Status: OPEN`) in its own shard. Sync-service conflict copies (`tasks (1).md` …) are never read — merge by hand.
-- **Source of truth:** `tasks.md` is the SoT for tracking, resume and audit. Harness task tools (Codex `update_plan`, Claude Code `TaskCreate`) are an ephemeral in-session aid only — outside `.agents/workarea/` and the audit trail, never a substitute.
+- **Source of truth:** `tasks.md` is the SoT for tracking, resume and audit. Harness task tools (Codex `update_plan`, Claude Code `TaskCreate`) are an ephemeral in-session aid only — outside `.tksfw/workarea/` and the audit trail, never a substitute.
 - **Evidence of closing:** a COMPLETED leaf task carries `[ev:<EventID>]` citing the `events.yaml` entry that proves it (terminal-positive pairs in the skill) — "never mark complete without proof" is a checkable link; the hook and STATE.md report missing evidence.
-- **Keep it lean:** a fully COMPLETED, superseded plan block moves to `.agents/workarea/archive/tasks.md` (`archive_ledger.py plan` / `ks ledger archive-plan`); closed ledger history moves to `archive/<ledger>.yaml` the same way (archive first, then remove — the hook enforces it); only live files are linted.
+- **Keep it lean:** a fully COMPLETED, superseded plan block moves to `.tksfw/workarea/archive/tasks.md` (`archive_ledger.py plan` / `ks ledger archive-plan`); closed ledger history moves to `archive/<ledger>.yaml` the same way (archive first, then remove — the hook enforces it); only live files are linted.
 
 #### State Snapshot (Resume Entrypoint)
 
-- File: `.agents/workarea/STATE.md` — a compact, **generated** projection of current state (active block, next action, the ledger digest, deliverables built vs pending, last activity, pointers). **Read it first** on resume or after a compaction.
-- It is **generated, not hand-edited**: the `Stop` hook rebuilds it at every turn end and the `SessionStart` hook injects it on every start, resume and compaction, from `tasks.md`, the ledgers and the registry. It is a **view, not a Source of Truth**; those files remain authoritative.
+- File: `.tksfw/workarea/STATE.md` — a compact projection of current state (active block, next action, the ledger digest, deliverables built vs pending, last activity, pointers). **Read it first** on resume or after a compaction.
+- **Generated, not hand-edited**: the `Stop` hook rebuilds it at every turn end and `SessionStart` injects it, from `tasks.md`, the ledgers and the registry. It is a **view, not a Source of Truth**.
 - Its fidelity tracks `tasks.md`: keep the plan's statuses current and the snapshot is correct.
 
 #### YAML-based Logs
 
-- Location: `.agents/workarea/`. Each ledger is a YAML **list of single-key mappings** — the entry ID (random base62, 8 chars) is the key, its fields the nested mapping.
-- **Authoring rule — before writing or editing ANY `.agents/workarea/*.yaml` file, load the `yaml-log-entry` skill.** It holds the field schemas, enums, formatting rules and canonical examples (`references/schemas.md`), mints IDs and timestamps (`assets/new_entry_id.py` — never invent them) and validates the file. Do not write an entry from memory.
+- Location: `.tksfw/workarea/`. Each ledger is a YAML **list of single-key mappings** — the entry ID (random base62, 8 chars) is the key, its fields the nested mapping.
+- **Authoring rule — before writing or editing ANY `.tksfw/workarea/*.yaml` file, load the `yaml-log-entry` skill.** It holds the field schemas, enums, formatting rules and canonical examples (`references/schemas.md`), mints IDs and timestamps (`assets/new_entry_id.py` — never invent them) and validates the file. Do not write an entry from memory.
 - Ledgers and their triggers (the tooling checks conformance; these rows decide WHEN):
 
 | Ledger | File | Update type | When to log |
 | --- | --- | --- | --- |
-| Change Log | `changes.yaml` | append-only | Any change to **anything in the workspace** — deliverables and framework/method files alike — classified by `Layer` (see below). Edits to the `.agents/workarea/` bookkeeping files (ledgers, `STATE.md`, `tasks*.md`, the registry) are NOT logged. |
+| Change Log | `changes.yaml` | append-only | Any change to **anything in the workspace** — deliverables and framework/method files alike — classified by `Layer` (see below). Edits to the `.tksfw/workarea/` bookkeeping files (ledgers, `STATE.md`, `tasks*.md`, the registry) are NOT logged. |
 | Decision Log | `decisions.yaml` | mutable (ADR-style) | Every non-trivial, hard-to-reverse or architecture-shaping choice (Task Management §7), when it is made. Edit in place as `Status` evolves; never delete a superseded entry — mark it `SUPERSEDED` and link the successor via `RelatedTo.Decisions`. |
 | Lessons Learned | `lessons.yaml` | append-only | After any correction, failure or validation error (Self-Improvement Loop); vet a Worker's `CandidateLessons` and promote the keepers at handoff END; review main-session lessons at session close. |
 | Handoff Log | `handoffs.yaml` | append-only | Every subagent delegation: `<stem>-BEGIN` (Orchestrator → Worker, spec + inputs) before dispatch, `<stem>-END` (Worker → Orchestrator, outputs + summary) on return. Each pair is tied to one `events.yaml` entry and one `tasks.md` TaskID. |
 | Event Log | `events.yaml` | append-only | Every trackable event — `TASK`, `HANDOFF`, `ISSUE`, `CHANGE`, `DECISION`, `REVIEW`, `AUDIT`, `APPROVAL`, `TEST` — with its typed `Status`. A COMPLETED leaf task cites its terminal-positive event via `[ev:<EventID>]` (Activity Plan). |
 
-- `Layer` (Change Log) follows the layer model, so classification is mechanical: `CORE` = `AGENTS.md`, Group-A skills, `.agents/hooks/**`, `.agents/config.toml`, harness config (`.codex/`, `.claude/settings.json`) — all projects · `ARCHETYPE` = `KS_PROJECT.md`, Group-B skills, reusable scaffolding — this archetype's instances · `PROJECT` = `KS_SPEC.md`, the deliverables, instance data — this instance only.
+- `Layer` (Change Log) follows the layer model, so classification is mechanical: `CORE` = `AGENTS.md`, Group-A skills, `.agents/hooks/**`, `.tksfw/config.toml`, harness config (`.codex/`, `.claude/settings.json`) — all projects · `ARCHETYPE` = `KS_PROJECT.md`, Group-B skills, reusable scaffolding — this archetype's instances · `PROJECT` = `KS_SPEC.md`, the deliverables, instance data — this instance only.
 - Enforcement is harness-level, not memory: a `PostToolUse` hook detects writes to the ledgers by content hashing (any tool, shell or script) and blocks a malformed entry, feeding back the validator's report; a `Stop` hook advises when a deliverable/framework edit or a delegation looks un-logged (from the hash journal, never the transcript).
-- **Partitioning and ownership:** each session writes only its own ledger shards `.agents/workarea/<ledger>.<session-token>.yaml` (token shown at session start); every other shard and the unsuffixed legacy files are read-only (hook-enforced). Every new entry carries `OwnerSessionId` and `OwnerSessionUserName` (minted by `yaml-log-entry`). Readers merge all shards; decisions are append-only — a status change is an `events` entry of `EventType: DECISION` with `DecisionID`.
+- **Partitioning and ownership:** each session writes only its own ledger shards `.tksfw/workarea/<ledger>.<session-token>.yaml` (token shown at session start); every other shard and the unsuffixed legacy files are read-only (hook-enforced). Every new entry carries `OwnerSessionId` and `OwnerSessionUserName` (minted by `yaml-log-entry`). Readers merge all shards; decisions are append-only — a status change is an `events` entry of `EventType: DECISION` with `DecisionID`.
 
 #### Deliverables Registry
 
-- File: `.agents/workarea/deliverables.yaml` — a **mutable manifest** (re-edited when the deliverable set changes; not a ledger, no timestamps). It is the single source of truth for "what is a deliverable" in this project, read by the hooks (deliverable-edit detection), `dod_checks.py` and the `verify-deliverables` skill, so method-bound tooling never hardcodes project naming.
+- File: `.tksfw/workarea/deliverables.yaml` — a **mutable manifest** (re-edited when the deliverable set changes; not a ledger, no timestamps). It is the single source of truth for "what is a deliverable" in this project, read by the hooks (deliverable-edit detection), `dod_checks.py` and the `verify-deliverables` skill, so method-bound tooling never hardcodes project naming.
 - Populate and refresh it with the `register-deliverables` skill, which owns the schema (alphanumeric `DeliverableID`, `Title` ≤ 80, `Path` = quoted workspace-relative glob or block list of globs, `"<dir>/**"` for folders). `STATE.md` and `tasks*.md` are never registered.
 
 #### Agent Work Areas
 
-- Key `<session-token>.<task-id>.<instance>`: `.agents/workarea/<agent-name>/<key>/` (fallback without git worktrees) or `.agents/worktrees/<agent>--<key>/`; created (instance allocated, never chosen by hand) and pruned with the `delegate-work` skill's `workarea.py … --session <token>`. Ledger entries and `tasks.md` status always go to the canonical `.agents/workarea/`, never a worktree-local copy.
+- Key `<session-token>.<task-id>.<instance>`: `.tksfw/workarea/<agent-name>/<key>/` (fallback without git worktrees) or `.tksfw/worktrees/<agent>--<key>/`; created (instance allocated, never chosen by hand) and pruned with the `delegate-work` skill's `workarea.py … --session <token>`. Ledger entries and `tasks.md` status always go to the canonical `.tksfw/workarea/`, never a worktree-local copy.
 
 ## Execution Guidelines
 

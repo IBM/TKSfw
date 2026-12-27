@@ -12,7 +12,7 @@ Archived. Extra columns: handoffs Stem/Half; decisions EffectiveStatus (latest D
 DecisionID; deliverables Present; tasks Block/Level/Parent/Evidence. Header bold + frozen, autofilter,
 memo fields wrapped, timestamps as real Excel datetimes, IDs kept as text.
 
-Default output: .agents/workarea/exports/ledgers-<YYYYMMDD-HHMM>.xlsx (never watched, never a deliverable).
+Default output: .tksfw/workarea/exports/ledgers-<YYYYMMDD-HHMM>.xlsx (never watched, never a deliverable).
 Exit 0 written · 1 nothing to export · 2 error.
 """
 import sys
@@ -26,6 +26,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import layout  # noqa: E402
 from validate_yaml_log import load_entries, SCHEMAS, OWNER_FIELDS   # noqa: E402
 from tasks_parse import parse_tasks                                 # noqa: E402
 import xlsx_lite                                                     # noqa: E402
@@ -42,20 +43,6 @@ WIDTHS = {"EntryID": 12, "Title": 48, "AuthorAgent": 16, "TargetAgent": 16, "Mod
           "ConfirmationType": 14, "OwnerSessionId": 12, "OwnerSessionUserName": 18, "Path": 40, "Present": 9,
           "Stem": 11, "Half": 7, "EffectiveStatus": 14, "Block": 30, "Level": 6, "Parent": 11, "Evidence": 11,
           "Agent": 16, "LastUpdate": 19, "Timestamp": 19}
-
-
-def project_root():
-    p = os.environ.get("TKSFW_PROJECT_ROOT")
-    if p:
-        return os.path.abspath(p)
-    cur = os.getcwd()
-    while True:
-        if os.path.isdir(os.path.join(cur, ".agents", "workarea")):
-            return cur
-        parent = os.path.dirname(cur)
-        if parent == cur:
-            sys.exit("no .agents/workarea found upward from cwd (set TKSFW_PROJECT_ROOT)")
-        cur = parent
 
 
 def files_for(kind, wa, archive, session):
@@ -177,7 +164,7 @@ def effective_decisions(wa, archive, session):
 def summary_rows(root, wa, kinds, counts, archive, session):
     rows = [["Project", root], ["Generated", time.strftime("%Y-%m-%d %H:%M:%S")]]
     try:
-        m = json.load(open(os.path.join(root, ".agents", ".tksfw.json")))
+        m = json.load(open(layout.resolve(root).manifest))
         rows.append(["Framework version", m.get("version", "?")])
     except Exception:
         pass
@@ -242,8 +229,8 @@ def main():
     session = a[a.index("--session") + 1] if "--session" in a else None
     out = a[a.index("--out") + 1] if "--out" in a else None
     csv_dir = a[a.index("--csv") + 1] if "--csv" in a else None
-    root = project_root()
-    wa = os.path.join(root, ".agents", "workarea")
+    root = layout.project_root()
+    wa = layout.resolve(root).workarea
     eff = effective_decisions(wa, archive, session) if "decisions" in kinds else {}
     sheets, counts = [], {}
     for k in kinds:

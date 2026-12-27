@@ -11,18 +11,18 @@ own location, so `cwd` never matters.
 | `sync_harness.py` | — | `--models`: bulk re-render of all agent mirrors (after editing `config.toml`) via `agentlib`. Mirrors `hooks.json` → `.codex/hooks.json` (verbatim) and → `hooks` key of `.claude/settings.json`; mirrors every `.agents/skills/<name>` into `.claude/skills/<name>` — per-skill relative symlink, or a managed copy with a `.mirror.json` marker where symlinks do not sync (Box Drive; `--mode auto` detects `~/Library/CloudStorage/`). Orphan mirrors are removed; hand-made directories are never touched. `--check` reports drift; `--hooks` / `--skills` restrict scope. |
 | `hooklib.py` | — | Shared helpers: payload normalization (`turn_id`/`prompt_id`), hashing, journal, lock, ledger parsing via `yaml-log-entry`. |
 | `inject_state.py` | `SessionStart` (`startup\|resume\|clear\|compact\|fork`) | Re-baselines the hash state, regenerates `STATE.md` and injects `additionalContext` assembled from section emitters (2.2.0): `state` (preamble + STATE.md, the only section truncated to fit the 9,000-char cap) and `layers` (archetype/spec pointer block, ≤ 600 B, reserved first), each between `<!-- tksfw:<id> -->` markers; a failing emitter degrades to an error marker. Journals the layer hashes afterwards. |
-| `layers.py` | — (called by `inject_state.py`, `ks layers`, the `ks-start` skill) | The one resolver for the project layers: archetype `KS_PROJECT.md` / spec `KS_SPEC.md` at the root (convention), paths pinned under `layers` in `.agents/.tksfw.json` (keys `archetype`/`spec`; legacy `l3`/`l4` read), or `--archetype/--spec` arguments (win per key). Status against `.hook-state/hosts/<host>/layers.json`: `new` / `unchanged` / `changed` / `missing` (declared but absent — never a silent fallback). `resolve [--json]` (exit 0 / 3 nothing / 4 missing), `pin`, `journal`, `section`. Optional frontmatter (`ks_layer`, `ks_version`, `title`) validated when present. |
-| `route_model.py` | `PreToolUse` (`^(Agent|Task)$\|spawn_agent`) | Reads `.agents/config.toml` at every spawn, resolves the agent's role → tier → model for the provider this session is connected to, and rewrites the spawn arguments (`updatedInput`: `model`, plus `reasoning_effort` on Codex). Unknown role or no routing table for the provider → the spawn is denied with the reason. `--print` shows the resolved table, `--check` validates the file. Decisions are journaled in `.hook-state/routing.jsonl`. Also enforces `[delegation]`: a spawn issued from inside a subagent (top-level `agent_id`/`agent_type`, Codex thread depth) is denied, and the (N+1)th live subagent (`max_parallel_agents`, default 4) is denied. |
+| `layers.py` | — (called by `inject_state.py`, `ks layers`, the `ks-start` skill) | The one resolver for the project layers: archetype `KS_PROJECT.md` / spec `KS_SPEC.md` at the root (convention), paths pinned under `layers` in `.tksfw/.tksfw.json` (keys `archetype`/`spec`; legacy `l3`/`l4` read), or `--archetype/--spec` arguments (win per key). Status against `.hook-state/hosts/<host>/layers.json`: `new` / `unchanged` / `changed` / `missing` (declared but absent — never a silent fallback). `resolve [--json]` (exit 0 / 3 nothing / 4 missing), `pin`, `journal`, `section`. Optional frontmatter (`ks_layer`, `ks_version`, `title`) validated when present. |
+| `route_model.py` | `PreToolUse` (`^(Agent|Task)$\|spawn_agent`) | Reads `.tksfw/config.toml` at every spawn, resolves the agent's role → tier → model for the provider this session is connected to, and rewrites the spawn arguments (`updatedInput`: `model`, plus `reasoning_effort` on Codex). Unknown role or no routing table for the provider → the spawn is denied with the reason. `--print` shows the resolved table, `--check` validates the file. Decisions are journaled in `.hook-state/routing.jsonl`. Also enforces `[delegation]`: a spawn issued from inside a subagent (top-level `agent_id`/`agent_type`, Codex thread depth) is denied, and the (N+1)th live subagent (`max_parallel_agents`, default 4) is denied. |
 | `subagent_track.py` | `SubagentStart` / `SubagentStop` | Maintains the set of live subagents in `.hook-state/subagents.json` for the parallel cap. A main-session Stop clears it, so a missed SubagentStop cannot wedge future spawns; entries also expire after 4 h. |
 | `track_edits.py` | `PostToolUse` (all tools) | Hashes the watched set, journals the delta per tool call, validates changed ledgers against `.agents/skills/yaml-log-entry/references/schemas.md` and changed `.agents/agents/*.toml` against the `define-agent` validator (exit 2 = blocked with report); a valid agent source is then rendered to its harness mirrors, a deleted one prunes them (advisory `systemMessage` if rendering fails). Also runs `tasks_lint.py` on writes to the live `tasks.md`: syntactic findings (malformed line, unknown status, duplicate TaskID, checkbox/status mismatch) block with exit 2; missing evidence-of-closing is an advisory `systemMessage`. On `UserPromptSubmit` (`--phase prompt`) it injects a "changed since your last prompt" notice: routing table/pin, operator, armed flag, `config.toml` edits, and files changed outside this session's tool calls (`ks`, another session, an editor). |
 | `track_edits.py --phase prompt` | `UserPromptSubmit` | Journals edits made between turns as external, so the agent is not blamed for them. |
 | `check_ledgers_on_stop.py` | `Stop` | Reads the journal for the turn; advisory `systemMessage` for un-logged deliverable/framework/project-layer edits or delegations. `LEDGER_STOP_MODE=block` turns it into a continuation prompt. Also clears the live-subagent set and lists stale worktrees/work areas (task COMPLETED or branch merged) reported by the `delegate-work` skill's `workarea.py status`. |
-| `refresh_state.py` | `Stop` | Regenerates `.agents/workarea/STATE.md`; prunes the journal. Adds an "Archivable plan blocks" hint when a fully COMPLETED block is followed by a newer one. |
+| `refresh_state.py` | `Stop` | Regenerates `.tksfw/workarea/STATE.md`; prunes the journal. Adds an "Archivable plan blocks" hint when a fully COMPLETED block is followed by a newer one. |
 
 ## Arming (when the hooks act at all)
 
 Every hook calls `hooklib.guard()` first and exits 0 silently — touching nothing — unless the project is
-**armed**: `.agents/.tksfw.json` exists and its `enabled` is not `false`. `"enabled": false` disarms the
+**armed**: `.tksfw/.tksfw.json` exists and its `enabled` is not `false`. `"enabled": false` disarms the
 project on both harnesses (`tools/new_project.py <dir> --disable | --enable`), which is the per-project off
 switch Codex does not offer for user-level hooks. Compatibility: an in-project layout (`.agents/hooks`)
 without a manifest stays armed. A plugin instance running in a project that carries its own
@@ -56,27 +56,27 @@ twice). `inject_state.py` warns when the project manifest and the installed plug
 
 ## Archives
 
-`.agents/workarea/archive/<ledger>.yaml` and `archive/tasks.md` are watched as `archive:<kind>` / `plan-archive`: validated on write, never a covering `changes.yaml` entry, and the lost-update guard treats them as strictly append-only. An ID may leave a live ledger only when it already exists in the matching archive (archive-first move — `archive_ledger.py` / `ks ledger archive`).
+`.tksfw/workarea/archive/<ledger>.yaml` and `archive/tasks.md` are watched as `archive:<kind>` / `plan-archive`: validated on write, never a covering `changes.yaml` entry, and the lost-update guard treats them as strictly append-only. An ID may leave a live ledger only when it already exists in the matching archive (archive-first move — `archive_ledger.py` / `ks ledger archive`).
 
 ## Watched set (what hashing covers)
 
 | Class | Paths | Rule |
 |---|---|---|
-| `ledger:*` | `.agents/workarea/{changes,lessons,handoffs,events,decisions,deliverables}.yaml` | Validated on change; `changes/handoffs/events` writes clear the corresponding reminder |
-| `plan` | `.agents/workarea/tasks*.md` | Tracked, never loggable |
+| `ledger:*` | `.tksfw/workarea/{changes,lessons,handoffs,events,decisions,deliverables}.yaml` | Validated on change; `changes/handoffs/events` writes clear the corresponding reminder |
+| `plan` | `.tksfw/workarea/tasks*.md` | Tracked, never loggable |
 | `deliverable` | Globs from `deliverables.yaml` (`Path`) | Edit after last `changes.yaml` write → reminder |
-| `framework` | `.agents/**` (incl. `.agents/agents/*.toml`, `.agents/config.toml`), `.codex/**`, `.claude/**` (minus workarea and mirrors), `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `MISSION.md`, `Job Role Definitions.md` | Same rule, Layer METHOD/ARCHETYPE |
-| `layer:archetype` / `layer:spec` | The resolved project layers: `KS_PROJECT.md` / `KS_SPEC.md` or the paths pinned in `.agents/.tksfw.json` `layers` (2.2.0) | Same rule; Layer ARCHETYPE (KS_PROJECT.md) / PROJECT (KS_SPEC.md). Watched inputs, never deliverables; the Stop hook and STATE.md report them separately |
+| `framework` | `.agents/**` (incl. `.agents/agents/*.toml`, `.tksfw/config.toml`), `.codex/**`, `.claude/**` (minus workarea and mirrors), `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `MISSION.md`, `Job Role Definitions.md` | Same rule, Layer METHOD/ARCHETYPE |
+| `layer:archetype` / `layer:spec` | The resolved project layers: `KS_PROJECT.md` / `KS_SPEC.md` or the paths pinned in `.tksfw/.tksfw.json` `layers` (2.2.0) | Same rule; Layer ARCHETYPE (KS_PROJECT.md) / PROJECT (KS_SPEC.md). Watched inputs, never deliverables; the Stop hook and STATE.md report them separately |
 
-Never watched: `STATE.md`, `.agents/workarea/.hook-state/**`, the generated mirrors `.claude/skills/**`, `.codex/agents/**`, `.claude/agents/**`, agent work areas
-(`.agents/workarea/<agent>/…`), `__pycache__`, `.DS_Store`, `.obsidian`, `.claudian`.
+Never watched: `STATE.md`, `.tksfw/workarea/.hook-state/**`, the generated mirrors `.claude/skills/**`, `.codex/agents/**`, `.claude/agents/**`, agent work areas
+(`.tksfw/workarea/<agent>/…`), `__pycache__`, `.DS_Store`, `.obsidian`, `.claudian`.
 
-Runtime state lives in `.agents/workarea/.hook-state/`: `hashes.json` (last baseline),
+Runtime state lives in `.tksfw/workarea/.hook-state/`: `hashes.json` (last baseline),
 `journal.jsonl` (one line per tool call that changed something, plus `stop` markers),
 `routing.jsonl` (one line per subagent spawn: agent, tier, model, routing table),
 `hooks.log` (internal errors; hooks are fail-open and never wedge a turn).
 
-## Model routing (`.agents/config.toml`)
+## Model routing (`.tksfw/config.toml`)
 
 Tiers (`research`, `build`, `judge`) are the only model vocabulary in AGENTS.md; one
 `[routing.<provider>]` table per provider maps tiers to model IDs + reasoning effort. Table

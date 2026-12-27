@@ -5,7 +5,7 @@ Moved from `AGENTS.md` § Subagents / § Agent Work Areas (1.2.0). The DECISION 
 fresh context, `judge` tier only for judgement). This file holds the PROCEDURE that applies once the
 decision is made. Two of the decision rules are also enforced by the `route_model.py` PreToolUse hook:
 a spawn from inside a subagent is refused, and the 5th concurrent spawn of a turn is refused
-(`[delegation] max_parallel_agents` in `.agents/config.toml`).
+(`[delegation] max_parallel_agents` in `.tksfw/config.toml`).
 
 ## Isolation
 
@@ -16,15 +16,15 @@ a spawn from inside a subagent is refused, and the 5th concurrent spawn of a tur
   copies of the same agent on the same task. `<task-id>` alone was an ownership key, not a concurrency key.
 - Use git worktrees for stricter isolation when available and parallel writes are possible:
   `python3 .agents/skills/delegate-work/assets/workarea.py create <agent> <task-id> --session <token> --worktree`
-  → `.agents/worktrees/<agent>--<key>` on branch `agent/<agent>/<key>`.
+  → `.tksfw/worktrees/<agent>--<key>` on branch `agent/<agent>/<key>`.
 - If git worktrees are unavailable (no git, Box-synced folder, nested repo), fall back to strict
   directory-based file ownership and give the agent a work area to keep the main project folder clean:
-  `… create <agent> <task-id> --session <token>` → `.agents/workarea/<agent>/<key>/`.
+  `… create <agent> <task-id> --session <token>` → `.tksfw/workarea/<agent>/<key>/`.
 - `--instance N` reuses an existing instance (retry after a failed spawn); `--session` may be omitted
   only when exactly one session is active on the project.
 - A subagent operating in a worktree or work area writes its ledger entries and `tasks.md` status to
-  the canonical `.agents/workarea/` (project root), never to a worktree-local copy. Agent work areas
-  (`.agents/workarea/<agent>/…`) are NOT watched by the edit-hash hook and never count as deliverables.
+  the canonical `.tksfw/workarea/` (project root), never to a worktree-local copy. Agent work areas
+  (`.tksfw/workarea/<agent>/…`) are NOT watched by the edit-hash hook and never count as deliverables.
 
 ## Handoff protocol
 
@@ -46,7 +46,7 @@ a spawn from inside a subagent is refused, and the 5th concurrent spawn of a tur
 
 ## Changing models
 
-- Models change only by editing `.agents/config.toml` (a CORE-layer change, logged in `changes.yaml`)
+- Models change only by editing `.tksfw/config.toml` (a CORE-layer change, logged in `changes.yaml`)
   — never an agent file, never AGENTS.md. Do it only while no subagent is running; then run
   `python3 .agents/hooks/sync_harness.py --models` to re-render the harness copies of the agent
   definitions. The next spawn uses the new mapping; no restart or hook re-trust is needed

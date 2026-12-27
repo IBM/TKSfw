@@ -2,7 +2,7 @@
 """Project layers (2.2.0, names since 3.6.0): the ONE resolver for the ARCHETYPE and SPEC files.
 
     layers.py resolve [--archetype P] [--spec P] [--json]   where the layers are, their status (exit 0/3/4)
-    layers.py pin --archetype P | --spec P [--clear]        record paths in .agents/.tksfw.json `layers`
+    layers.py pin --archetype P | --spec P [--clear]        record paths in .tksfw/.tksfw.json `layers`
     layers.py journal                                       record the current hashes (status baseline)
     layers.py section                                       the markdown block the SessionStart hook injects
 
@@ -12,7 +12,7 @@ such projects are run; changes.yaml `Layer: ARCHETYPE`) · PROJECT SPEC (`KS_SPE
 particular project must deliver; `Layer: PROJECT`). Names, not numbers (ADR 0016).
 
 Convention (tier 3): the two files at the project root. Declared paths (tier 2): `"layers":
-{"archetype": "...", "spec": "..."}` in `.agents/.tksfw.json`, relative to the project root (the
+{"archetype": "...", "spec": "..."}` in `.tksfw/.tksfw.json`, relative to the project root (the
 pre-3.6.0 keys `l3` / `l4` and flags `--l3` / `--l4` are still accepted). Explicit arguments (tier 1)
 win over both for the key they name. A declared path that does not exist resolves as `missing` —
 never a silent fallback to the convention. The archetype is optional (a project may have only a
@@ -48,7 +48,7 @@ STATUS_TEXT = {
     "new": "new, not yet journaled",
     "unchanged": "unchanged",
     "changed": "changed since last session",
-    "missing": "declared in .agents/.tksfw.json but missing",
+    "missing": "declared in .tksfw/.tksfw.json but missing",
 }
 _FM_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?\n?", re.S)
 _H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.M)
@@ -133,7 +133,7 @@ def read_record():
 def resolve(archetype=None, spec=None):
     """The resolution result (see module doc). Never raises; problems land in `warnings`."""
     d = declared()
-    warnings = [f"{k}: invalid path in .agents/.tksfw.json ignored: {v!r}" for k, v in d["invalid"].items()]
+    warnings = [f"{k}: invalid path in .tksfw/.tksfw.json ignored: {v!r}" for k, v in d["invalid"].items()]
     args = {"archetype": archetype, "spec": spec}
     rec = read_record()
     layers, tiers = [], set()
@@ -209,11 +209,11 @@ def journal(res=None):
 
 
 def pin(archetype=None, spec=None, clear=False):
-    """Write/clear the `layers` stanza in .agents/.tksfw.json (keys archetype/spec; a legacy l3/l4 key for
+    """Write/clear the `layers` stanza in .tksfw/.tksfw.json (keys archetype/spec; a legacy l3/l4 key for
     the same layer is replaced). Returns the stanza written (or None)."""
     m = H.read_manifest()
     if m is None:
-        raise SystemExit("no .agents/.tksfw.json — initialise the project first (ks project init)")
+        raise SystemExit("no .tksfw/.tksfw.json — initialise the project first (ks project init)")
     if clear:
         m.pop("layers", None)
         stanza = None
@@ -283,7 +283,7 @@ def main(argv):
             print(json.dumps(res, indent=2))
         else:
             if not res["layers"]:
-                print("no project layers: nothing at KS_PROJECT.md (archetype) / KS_SPEC.md (spec) and no `layers` in .agents/.tksfw.json")
+                print("no project layers: nothing at KS_PROJECT.md (archetype) / KS_SPEC.md (spec) and no `layers` in .tksfw/.tksfw.json")
             for e in res["layers"]:
                 print(f"{LABEL[e['layer']]:<9}  {e['path']}  [{e['source']}]  {STATUS_TEXT[e['journal_status']]}"
                       + (f"  — {e['title']}" if e["title"] else ""))
@@ -297,8 +297,8 @@ def main(argv):
         return exit_code(res)
     if sub == "pin":
         stanza = pin(_opt(rest, "--archetype") or _opt(rest, "--l3"), _opt(rest, "--spec") or _opt(rest, "--l4"), clear="--clear" in rest)
-        print("layers cleared from .agents/.tksfw.json (convention applies)" if stanza is None
-              else "layers pinned in .agents/.tksfw.json: " + json.dumps(stanza))
+        print("layers cleared from .tksfw/.tksfw.json (convention applies)" if stanza is None
+              else "layers pinned in .tksfw/.tksfw.json: " + json.dumps(stanza))
         return 0
     if sub == "section":
         sys.stdout.write(section())

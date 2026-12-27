@@ -1,6 +1,6 @@
 ---
 name: ks-start
-description: Start executing the current project as its project layers prescribe (KS_PROJECT.md archetype, KS_SPEC.md project spec, or paths declared in .agents/.tksfw.json). Use when the operator asks to begin, kick off, launch, arm or start the project run, or invokes /ks-start.
+description: Start executing the current project as its project layers prescribe (KS_PROJECT.md archetype, KS_SPEC.md project spec, or paths declared in .tksfw/.tksfw.json). Use when the operator asks to begin, kick off, launch, arm or start the project run, or invokes /ks-start.
 ---
 
 # ks-start — begin execution from the project layers
@@ -22,13 +22,13 @@ paths (tier 1). Read `tier`, `layers[]` (`layer`, `path`, `source`, `exists`, `j
 | Exit / status | Action |
 |---|---|
 | exit 3 (nothing resolved) | Say so in two lines: `KS_PROJECT.md` / `KS_SPEC.md` at the project root, or `ks layers pin --archetype <p> --spec <p>`, or pass paths to this skill. Stop. |
-| exit 4 (`missing`: declared but absent) | Name the file and the `layers` stanza in `.agents/.tksfw.json`; suggest `ks layers pin --clear` or fixing the path. Stop. |
+| exit 4 (`missing`: declared but absent) | Name the file and the `layers` stanza in `.tksfw/.tksfw.json`; suggest `ks layers pin --clear` or fixing the path. Stop. |
 | any `changed` | Tell the operator which layer changed since the last recorded start and ask whether to proceed before reading further. |
 | `warnings[]` non-empty | Report them (frontmatter mismatch, invalid declared path); they do not block. |
 
 ## 2. Persist (only when paths were passed as arguments)
 
-Offer once: "Record these paths in `.agents/.tksfw.json` so future sessions resolve them automatically?"
+Offer once: "Record these paths in `.tksfw/.tksfw.json` so future sessions resolve them automatically?"
 On yes: `ks layers pin --archetype <p> --spec <p>` (either key alone is fine). That write is a CORE-layer
 change: log it in `changes.yaml`.
 

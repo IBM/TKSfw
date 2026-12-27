@@ -39,7 +39,7 @@ def stale_workareas():
     candidates = [os.path.join(H.PROJECT_ROOT, ".agents", "skills", "delegate-work", "assets", "workarea.py"),
                   os.path.join(H.PLUGIN_ROOT or "", "skills", "delegate-work", "assets", "workarea.py")]
     tool = next((c for c in candidates if os.path.isfile(c)), None)
-    if not tool or not (os.path.isdir(os.path.join(H.PROJECT_ROOT, ".agents", "worktrees"))
+    if not tool or not (os.path.isdir(H.LAYOUT.worktrees)
                         or os.path.isdir(H.WORKAREA)):
         return []
     try:

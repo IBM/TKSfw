@@ -17,7 +17,7 @@ never by similarity, so what an agent is shown is auditable. Sections, in priori
 `--task T` narrows every section to entries that reference T (events.TaskID, handoffs.TaskID,
 decisions.RelatedTo.Tasks, lessons/changes mentioning T) and adds the task line and its evidence chain.
 `--agent A` (SubagentStart briefing) adds the latest open handoff BEGIN addressed to A, then narrows by its
-TaskID. Limits come from `[state]` in .agents/config.toml (defaults below); `format_digest` truncates to
+TaskID. Limits come from `[state]` in .tksfw/config.toml (defaults below); `format_digest` truncates to
 `budget_chars`, dropping lowest-priority items first. Std lib only; readers merge every shard + legacy
 (+ archive for evidence chains).
 """
@@ -29,6 +29,7 @@ import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import layout  # noqa: E402
 from validate_yaml_log import load_entries   # noqa: E402
 from tasks_parse import parse_tasks          # noqa: E402
 from validate_yaml_log import hil_policy, hil_required, hil_describe   # noqa: E402
@@ -42,27 +43,14 @@ DEFAULT_LIMITS = {"lessons": 8, "decisions": 10, "issues": 10, "changes": 5, "ha
 
 # ----------------------------------------------------------------------------- loading
 def workarea(root=None):
-    root = root or os.environ.get("TKSFW_PROJECT_ROOT")
-    if root:
-        return os.path.join(root, ".agents", "workarea")
-    cur = os.getcwd()
-    while True:
-        if os.path.isdir(os.path.join(cur, ".agents", "workarea")):
-            return os.path.join(cur, ".agents", "workarea")
-        parent = os.path.dirname(cur)
-        if parent == cur:
-            return os.path.join(os.getcwd(), ".agents", "workarea")
-        cur = parent
+    return layout.resolve(root or layout.project_root(required=False) or os.getcwd()).workarea
 
 
 def limits(wa):
     out = dict(DEFAULT_LIMITS)
     try:
         import tomllib
-        ag = os.path.join(os.path.dirname(os.path.dirname(wa)), ".agents")
-        cp = os.path.join(ag, "config.toml")
-        if not os.path.isfile(cp):
-            cp = os.path.join(ag, "config.toml")                 # legacy name (< 3.0.0)
+        cp = layout.resolve(os.path.dirname(os.path.dirname(os.path.abspath(wa)))).config
         with open(cp, "rb") as fh:
             st = tomllib.load(fh).get("state") or {}
         for k in out:

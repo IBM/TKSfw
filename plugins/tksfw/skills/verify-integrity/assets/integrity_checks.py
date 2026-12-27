@@ -14,7 +14,7 @@ project's codenames) are instance data (PROJECT layer) supplied by the caller. T
 Usage:
     python3 integrity_checks.py [--files f1 f2 ...] [--aliases A B ...] [--root .] [--require-aliases]
       --files            explicit files to scan for alias leakage (default: discover document
-                         deliverables from .claude/workarea/deliverables.yaml; else the legacy
+                         deliverables from .tksfw/workarea/deliverables.yaml; else the legacy
                          D*.md/D*.yaml glob)
       --aliases          internal alias strings that must NOT appear in any scanned file (default: none)
       --root             directory to walk for the clean-folder scan (default: current dir)
@@ -30,7 +30,9 @@ sys.dont_write_bytecode = True  # never leave __pycache__ in the workspace we're
 HERE = os.path.dirname(os.path.abspath(__file__))
 # .../verify-integrity/assets -> .../yaml-log-entry/assets (shared pyyaml-optional parser)
 VALIDATOR_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "yaml-log-entry", "assets"))
-REGISTRY = os.path.join(".claude", "workarea", "deliverables.yaml")
+sys.path.insert(0, VALIDATOR_DIR)
+import layout  # noqa: E402  (shared module: where the project keeps its TKSfw files)
+REGISTRY = os.path.join(layout.resolve(os.getcwd()).workarea, "deliverables.yaml")
 
 
 def _argvals(args, flag):

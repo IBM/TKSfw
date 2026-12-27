@@ -26,7 +26,7 @@ Standard library only, Python ≥ 3.11 (the same dependency as the hooks).
 
 Framework home resolution: $TKSFW_HOME → `home = "…"` in ~/.config/tksfw/user.toml → this script's
 own location (tools/ks in a checkout, bin/ks in the plugin) → harness plugin directories.
-Project resolution: $TKSFW_PROJECT_ROOT → nearest ancestor of cwd with .agents/.tksfw.json.
+Project resolution: $TKSFW_PROJECT_ROOT → nearest ancestor of cwd with .tksfw/.tksfw.json.
 """
 import sys
 sys.dont_write_bytecode = True
@@ -283,6 +283,10 @@ def resolve_home(path):
     return None
 
 
+def has_layout(path, kind):
+    return os.path.isfile(os.path.join(path, *(("template", ".agents") if kind == "repo" else ()), "skills", "yaml-log-entry", "assets", "layout.py"))
+
+
 def candidate_homes():
     yield os.environ.get("TKSFW_HOME"), "TKSFW_HOME"
     yield user_toml().get("home"), "user.toml"
@@ -297,13 +301,17 @@ def candidate_homes():
                     dirs[:] = []
 
 
+layout = None                                              # yaml-log-entry/assets/layout.py, loaded from the home below
+
+
 class Home:
     def __init__(self):
+        global layout
         self.path, self.how, self.kind = None, None, None
         for p, how in candidate_homes():
             p = resolve_home(p)
             k = home_kind(p)
-            if k:
+            if k and has_layout(p, k):                     # a recorded home older than 4.0.0 cannot serve this ks: next candidate
                 self.path, self.how, self.kind = os.path.abspath(p), how, k
                 break
         if not self.path:
@@ -321,6 +329,8 @@ class Home:
             self.hooks = os.path.join(self.path, "hooks")
             self.skills = os.path.join(self.path, "skills")
             self.version = open(os.path.join(assets, "VERSION")).read().strip()
+        sys.path.insert(0, os.path.dirname(self.asset("yaml-log-entry", "layout.py")))
+        import layout
 
     def asset(self, skill, name):
         return os.path.join(self.skills, skill, "assets", name)
@@ -348,7 +358,7 @@ class Project:
         if not p:
             cur = os.getcwd()
             while True:
-                if os.path.isfile(os.path.join(cur, ".agents", ".tksfw.json")):
+                if layout.has_manifest(cur):
                     p = cur
                     break
                 parent = os.path.dirname(cur)
@@ -357,23 +367,21 @@ class Project:
                 cur = parent
         self.root = os.path.abspath(p) if p else None
         if not self.root and required:
-            die("not inside a TKSfw project (no .agents/.tksfw.json upward from cwd; set TKSFW_PROJECT_ROOT)")
+            die("not inside a TKSfw project (no .tksfw/.tksfw.json upward from cwd; set TKSFW_PROJECT_ROOT)")
+        self.layout = layout.resolve(self.root) if self.root else None      # .tksfw/, or .agents/ before the 4.0.0 migration
         self.manifest = {}
         if self.root:
             try:
-                self.manifest = json.load(open(os.path.join(self.root, ".agents", ".tksfw.json")))
+                self.manifest = json.load(open(self.layout.manifest))
             except Exception:
                 self.manifest = {}
         # in-project tooling (full mode) is the pinned version and wins over the home copy
         self.hooks = os.path.join(self.root, ".agents", "hooks") if self.root and os.path.isfile(os.path.join(self.root, ".agents", "hooks", "hooks.json")) else home.hooks
         self.skills = os.path.join(self.root, ".agents", "skills") if self.root and os.path.isdir(os.path.join(self.root, ".agents", "skills", "yaml-log-entry")) else home.skills
-        self.workarea = os.path.join(self.root, ".agents", "workarea") if self.root else None
+        self.workarea = self.layout.workarea if self.root else None
 
     def config_toml(self):
-        """`.agents/config.toml` (3.0.0), or the legacy `.agents/models.toml` when only that exists."""
-        new = os.path.join(self.root, ".agents", "config.toml")
-        old = os.path.join(self.root, ".agents", "models.toml")
-        return old if (not os.path.isfile(new) and os.path.isfile(old)) else new
+        return self.layout.config
 
     def env(self):
         e = dict(os.environ)
@@ -579,10 +587,19 @@ def render_install(rep, home, rest, proj=None):
         if items:
             ui.kv(label, f"{len(items):>3}  " + files(items), st)
     ui.kv("unchanged", f"{rep.get('unchanged', 0):>3}")
+    mig = rep.get("migrated") or {}
+    for src, dst in mig.get("moves", []):
+        ui.kv("moved", f"{src} → {dst}")
+    if mig.get("rewritten"):
+        ui.kv("repointed", f"{len(mig['rewritten']):>3}  " + files(mig["rewritten"]), (None, ui.dim("old paths replaced in place")))
     if rep.get("migrated_config"):
-        ui.kv("renamed", ".agents/models.toml → .agents/config.toml", (None, ui.dim("content kept")))
+        ui.kv("renamed", ".agents/models.toml → .tksfw/config.toml", (None, ui.dim("content kept")))
     ui.flush()
-    ui.hint("recorded in .agents/.tksfw.json " + ui.dim("— the first session logs it in changes.yaml (Layer CORE); nothing to write by hand"), indent=2)
+    for m in mig.get("mentions", []):
+        ui.finding("warn", m, "check by hand")
+    if mig:
+        ui.finding("warn", "every other machine or teammate on this project needs TKSfw 4.0.0 or newer", "older versions do not see .tksfw/ and stay inert here without a warning")
+    ui.hint("recorded in .tksfw/.tksfw.json " + ui.dim("— the first session logs it in changes.yaml (Layer CORE); nothing to write by hand"), indent=2)
     ui.blank()
     ui.section("main session model", ui.dim("judge tier of the active routing table"))
     try:
@@ -607,6 +624,30 @@ def render_install(rep, home, rest, proj=None):
             ui.hint(f"review the {len(rep['kept'])} locally edited file(s) against template/ and merge by hand")
 
 
+def version_hint(pv, iv):
+    """What to do about a project/installed mismatch — updating from an OLDER installation would downgrade the project."""
+    return "installed framework is OLDER — upgrade it on this machine, do not update the project" if layout.newer(str(pv), str(iv)) else "`ks project update`"
+
+
+def render_migration_plan(rep, proj):
+    ui.header("project migrate", project_name(proj), proj.root)
+    if not rep.get("needed"):
+        print(ui.mark("ok") + " nothing to migrate " + ui.dim("— the project already uses .tksfw/"))
+        return
+    ui.section("migration plan", ui.c("BLOCKED", "r") if rep["blockers"] else ui.c("ready", "g"))
+    for src, dst in rep["moves"]:
+        ui.kv("move", f"{src} → {dst}")
+    ui.flush()
+    for b in rep["blockers"]:
+        ui.finding("fail", b)
+    if rep["sessions"]:
+        ui.finding("warn", f"{len(rep['sessions'])} active session(s): {', '.join(rep['sessions'])}", "finish them first")
+    for m in rep["mentions"]:
+        ui.finding("warn", m, "check by hand afterwards")
+    ui.finding("warn", "every other machine or teammate on this project needs TKSfw 4.0.0 or newer", "upgrade them first: older versions stay inert here without a warning")
+    ui.hint("dry run — nothing changed; the project files are refreshed to the installed version in the same step")
+
+
 def render_drift(rep, proj, home):
     ui.header("project drift", project_name(proj), proj.root)
     pv, iv = rep.get("version_project"), rep.get("version_installed")
@@ -618,8 +659,10 @@ def render_drift(rep, proj, home):
         if items:
             ui.kv(label, f"{len(items):>3}  " + ", ".join(items[:6]) + (ui.dim(f" … +{len(items) - 6}") if len(items) > 6 else ""), st)
     ui.kv("unchanged", f"{len(rep.get('unchanged') or []):>3}")
+    if rep.get("legacy_layout"):
+        ui.kv("layout", ".agents/ (pre-4.0.0)", ("warn", "`ks project migrate`"))
     if pv != iv:
-        ui.kv("version", f"{pv} → {iv}", ("warn", "`ks project update`"))
+        ui.kv("version", f"{pv} → {iv}", ("warn", version_hint(pv, iv)))
     ui.flush()
 
 
@@ -666,7 +709,7 @@ def cmd_status(home, rest):
         print(f"project {proj.root}")
     ui.section("status")
     ui.kv("version", f"{pv}  " + ui.dim(f"installed {iv} {ui.sym('dot')} {home.kind} home"),
-          ("ok", "current") if pv == iv else ("warn", ui.cmd("ks project update")))
+          ("ok", "current") if pv == iv else ("warn", version_hint(pv, iv)))
     ui.kv("mode", mode, ("on", "ARMED") if armed else ("fail", "DISARMED " + ui.dim("— ") + ui.cmd("ks project enable")))
     if d:
         n = {k: len(d.get(k, [])) for k in ("outdated", "edited", "missing", "unchanged")}
@@ -735,15 +778,24 @@ def cmd_self(home, args):
 
 
 STANZA_MARK = "TKSfw bootstrap stanza"
+STANZA_RE = re.compile(r"<!-- TKSfw bootstrap stanza(?:(?!<!-- ).)*?Never initialise a project unasked\.", re.S)
 
 
 def append_stanza(target, stanza_path):
-    """Append the bootstrap stanza to a user-level instruction file once (idempotent by marker)."""
+    """Append the bootstrap stanza to a user-level instruction file once, or refresh an outdated one in place."""
     if not os.path.isfile(stanza_path):
         return "stanza source missing"
     cur = open(target, encoding="utf-8").read() if os.path.isfile(target) else ""
+    new = open(stanza_path, encoding="utf-8").read()
     if STANZA_MARK in cur:
-        return "already present"
+        if new.strip() in cur:
+            return "already present"
+        m = STANZA_RE.search(cur)                              # an older stanza names the pre-4.0.0 manifest path
+        if not m:
+            return "outdated and edited — replace it by hand with " + short_home(stanza_path)
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(cur[:m.start()] + new.rstrip("\n") + cur[m.end():])
+        return "refreshed"
     os.makedirs(os.path.dirname(target), exist_ok=True)
     with open(target, "a", encoding="utf-8") as fh:
         fh.write(("\n" if cur and not cur.endswith("\n") else "") + ("\n" if cur else "") + open(stanza_path, encoding="utf-8").read())
@@ -771,7 +823,7 @@ def cmd_setup(home, args):
         for target, src in ((os.path.join(codex_home, "AGENTS.md"), "AGENTS.global.md"),
                             (os.path.join(os.path.expanduser("~"), ".claude", "CLAUDE.md"), "CLAUDE.global.md")):
             res = append_stanza(target, os.path.join(boot, src))
-            ui.finding("ok" if res in ("appended", "already present") else "warn", "bootstrap stanza " + ui.ident(short_home(target)) + ui.dim(f"  {res}"), indent=0)
+            ui.finding("ok" if res in ("appended", "already present", "refreshed") else "warn", "bootstrap stanza " + ui.ident(short_home(target)) + ui.dim(f"  {res}"), indent=0)
     comp = os.path.join(os.path.dirname(os.path.realpath(__file__)), "ks-completion.sh")
     if os.path.isfile(comp):
         ui.hint(f"completion: add `source {short_home(comp)}` to ~/.zshrc or ~/.bashrc")
@@ -827,12 +879,21 @@ def cmd_project(home, args):
                 die("not found or already ended: " + ", ".join(sorted(set(toks) - set(done))))
             sys.exit(0)
         die(f"ks project sessions: unknown action {act!r} (list | close)")
-    if sub in ("update", "enable", "disable", "drift"):
+    if sub == "migrate" and "--dry-run" in rest:
+        proj = Project(home, next((a for a in rest if not a.startswith("--")), None))
+        r = run([PY, home.new_project, proj.root, "--migrate", "--dry-run", "--json"], capture=True)
+        if r.returncode:
+            sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
+            sys.exit(r.returncode)
+        rep = json.loads(r.stdout)
+        print(json.dumps(rep, indent=2)) if "--json" in rest else render_migration_plan(rep, proj)
+        sys.exit(1 if rep.get("blockers") else 0)
+    if sub in ("update", "migrate", "enable", "disable", "drift"):
         target = next((a for a in rest if not a.startswith("--")), None)
         proj = Project(home, target)
-        if sub == "update":
-            refuse_if_busy(proj, "project update", rest, sessions=True)
-        r = run([PY, home.new_project, proj.root, "--" + sub, "--json"], capture=True)
+        if sub in ("update", "migrate") and (sub == "update" or layout.leftovers(proj.root)):
+            refuse_if_busy(proj, "project " + sub, rest, sessions=True)
+        r = run([PY, home.new_project, proj.root, "--" + sub, "--json"] + [f for f in ("--force", "--allow-downgrade") if f in rest and sub in ("update", "migrate")], capture=True)
         if sub == "drift":
             try:
                 rep = json.loads(r.stdout)
@@ -853,11 +914,13 @@ def cmd_project(home, args):
         if "--json" in rest:
             print(json.dumps(rep, indent=2))
             sys.exit(0)
-        if sub == "update":
-            render_install(rep, home, rest, proj)
+        if rep.get("needed") is False:
+            print(ui.mark("ok") + " nothing to migrate " + ui.dim("— the project already uses .tksfw/"))
+        elif sub in ("update", "migrate"):
+            render_install(rep, home, rest, Project(home, proj.root))       # re-read: the layout may just have changed
         else:
             armed = rep.get("enabled")
-            print(ui.mark("on" if armed else "warn") + " TKSfw " + (ui.c("ARMED", "g") if armed else ui.c("DISARMED", "y")) + " in " + ui.ident(proj.root) + ui.dim(f" (.agents/.tksfw.json enabled={str(armed).lower()})"))
+            print(ui.mark("on" if armed else "warn") + " TKSfw " + (ui.c("ARMED", "g") if armed else ui.c("DISARMED", "y")) + " in " + ui.ident(proj.root) + ui.dim(f" (.tksfw/.tksfw.json enabled={str(armed).lower()})"))
             effect("prompt" if armed else "files")
             if not armed:
                 ui.hint("hooks are inert here from now on " + ui.dim("(the model is not told — it has no hook to tell it)") + "; `ks project enable` re-arms")
@@ -868,7 +931,7 @@ def cmd_project(home, args):
     if sub == "status":
         cmd_status(home, rest)
         return
-    die("usage: ks project init [dir] [--full] | update [dir] | enable | disable | status | drift [--json] | reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]")
+    die("usage: ks project init [dir] [--full] | update [dir] | migrate [dir] [--dry-run] | enable | disable | status | drift [--json] | reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]")
 
 
 SHARD_RE = re.compile(r"^(changes|lessons|handoffs|events|decisions)\.([0-9A-Za-z]{8})\.yaml$")
@@ -909,7 +972,7 @@ def cmd_reset(home, args):
                 add("registry", p)
         elif os.path.isdir(p) and n != ".keep":
             add("work areas", p)
-    wt_dir = os.path.join(root, ".agents", "worktrees")
+    wt_dir = proj.layout.worktrees
     worktrees = [d for d in glob.glob(os.path.join(wt_dir, "*")) if os.path.isdir(d)]
     for d in worktrees:
         add("worktrees", d)
@@ -925,7 +988,7 @@ def cmd_reset(home, args):
         print(ui.mark("ok") + " nothing to reset " + ui.dim("— the project is already clean"))
         return
     stamp = time.strftime("%Y%m%d-%H%M")
-    hist = os.path.join(root, ".agents", "history", stamp + (f"-{re.sub(r'[^A-Za-z0-9_-]', '_', label)}" if label else ""))
+    hist = os.path.join(proj.layout.history, stamp + (f"-{re.sub(r'[^A-Za-z0-9_-]', '_', label)}" if label else ""))
     unmerged = []
     if worktrees and shutil.which("git"):
         for d in worktrees:
@@ -958,7 +1021,7 @@ def cmd_reset(home, args):
     def move_or_delete(path, group):
         if archive and group in archived_groups:
             rel = os.path.relpath(path, root)
-            dst = os.path.join(hist, rel.replace(".agents/", "", 1))
+            dst = os.path.join(hist, re.sub(r"^\.(tksfw|agents)/", "", rel))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.move(path, dst)
         elif os.path.isdir(path):
@@ -986,7 +1049,7 @@ def cmd_reset(home, args):
         os.makedirs(agents_dir, exist_ok=True)
         open(os.path.join(agents_dir, ".keep"), "a").close()
     # ---- record the generation in the manifest
-    mp = os.path.join(root, ".agents", ".tksfw.json")
+    mp = proj.layout.manifest
     try:
         m = json.load(open(mp))
     except Exception:
@@ -1302,7 +1365,7 @@ HIL_KEYS = {"impact": ["VERY LOW", "LOW", "MEDIUM", "HIGH", "VERY HIGH"],
 def hil_read(proj):
     sys.path.insert(0, os.path.dirname(proj.asset("yaml-log-entry", "validate_yaml_log.py")))
     import validate_yaml_log as V
-    return V.hil_policy(os.path.join(proj.root, ".agents", "workarea", "decisions.yaml")), V
+    return V.hil_policy(os.path.join(proj.workarea, "decisions.yaml")), V
 
 
 def cmd_hil(home, args):
@@ -1380,7 +1443,7 @@ def cmd_layers(home, args):
         ui.section("layers", ui.dim(f"tier {d.get('tier')}"))
         ui.kv("CORE", "AGENTS.md", (None, ui.dim("always")))
         STATUS = {"new": (None, ui.dim("new, not yet journaled")), "unchanged": (None, ui.dim("unchanged")),
-                  "changed": ("warn", "changed since last session — re-read"), "missing": ("fail", "declared in .agents/.tksfw.json but missing — `ks layers pin`")}
+                  "changed": ("warn", "changed since last session — re-read"), "missing": ("fail", "declared in .tksfw/.tksfw.json but missing — `ks layers pin`")}
         for e in d.get("layers", []):
             ui.kv(e["layer"].upper(), e["path"] + ui.dim(f"  [{e['source']}]") + (ui.dim(f"  {e['title']}") if e.get("title") else ""), STATUS.get(e["journal_status"]))
         if not d.get("layers"):
@@ -1657,15 +1720,23 @@ def cmd_doctor(home, args):
     else:
         warn("Claude Code user settings not found (~/.claude/settings.json) — `claude plugin install tksfw@tksfw --scope user` (getting-started step 3)")
     for target in (os.path.join(codex_home, "AGENTS.md"), os.path.join(os.path.expanduser("~"), ".claude", "CLAUDE.md")):
-        present = os.path.isfile(target) and STANZA_MARK in open(target, encoding="utf-8", errors="replace").read()
-        (ok if present else warn)(f"bootstrap stanza in {target}: {'present' if present else 'absent — `ks self setup` (getting-started step 4)'}")
+        text = open(target, encoding="utf-8", errors="replace").read() if os.path.isfile(target) else ""
+        present, current = STANZA_MARK in text, ".tksfw/.tksfw.json" in text
+        (ok if present and current else warn)(f"bootstrap stanza in {target}: " + ("present" if present and current else
+                                              "outdated, names the pre-4.0.0 manifest path — `ks self setup` refreshes it" if present else "absent — `ks self setup` (getting-started step 4)"))
     proj = proj0
     if proj.root:
         section("project")
         m = proj.manifest
         (ok if m.get("enabled", True) is not False else warn)("armed" if m.get("enabled", True) is not False else "DISARMED — `ks project enable`")
         pv, iv = str(m.get("version", "?")), home.version
-        (ok if pv == iv else warn)(f"version project {pv} / installed {iv}" + ("" if pv == iv else " — run `ks project update`"))
+        (ok if pv == iv else warn)(f"version project {pv} / installed {iv}" + ("" if pv == iv else " — " + version_hint(pv, iv)))
+        if proj.layout.legacy:
+            warn("layout: .agents/ (pre-4.0.0) — `ks project migrate --dry-run`, then `ks project migrate`")
+        elif layout.leftovers(proj.root):
+            fail("layout: leftover TKSfw files in .agents/ next to .tksfw/ (an older TKSfw or a sync/merge wrote them; they are not read) — `ks project migrate` folds them in")
+        else:
+            ok("layout: .tksfw/")
         d = run([PY, home.new_project, proj.root, "--drift", "--json"], capture=True)
         try:
             dj = json.loads(d.stdout)
@@ -1760,15 +1831,21 @@ Home resolution: $TKSFW_HOME → user.toml `home` → the script's own location 
 Precedence: TKSFW_USER → user.toml → `git config user.name`. Sessions read it at start; a change applies
 to the next session.
 """,
-    "project": """ks project — arm, update and inspect a project (the folder that carries .agents/.tksfw.json)
+    "project": """ks project — arm, update and inspect a project (the folder that carries .tksfw/.tksfw.json)
 
   ks project init [dir] [--full]    arm a folder. Plugin mode (default): thin layer only — AGENTS.md,
-                                    CLAUDE.local.md, .agents/{workarea,agents,config.toml}, .codex/config.toml,
+                                    CLAUDE.local.md, .tksfw/, .agents/agents/, .codex/config.toml,
                                     .claude/settings.json; hooks and skills run from the installed plugin.
                                     --full copies hooks and skills into .agents/ and pins the version.
   ks project update [dir] [--force] refresh the thin layer to the installed version: pristine files are
                                     replaced, edited files kept and listed, files the template retired are
-                                    removed when pristine. Refuses while a session is active (--force).
+                                    removed when pristine. Refuses while a session is active (--force), and
+                                    when the project is NEWER than this installation (--allow-downgrade).
+                                    A project from before 4.0.0 is moved to .tksfw/ in the same step.
+  ks project migrate [dir] [--dry-run] [--force]
+                                    move a pre-4.0.0 project from .agents/ to .tksfw/ (workarea, config.toml,
+                                    history, manifest) and refresh it. --dry-run shows moves, blockers and
+                                    files to check. Upgrade every machine that opens the project first.
   ks project status                 version, mode, ARMED/DISARMED, layers, and the sessions table (token, harness,
                                     operator, host, started, last seen, routing) with "← this session" when
                                     $TKSFW_SESSION identifies yours, "← probably yours" when it is the only one
@@ -1779,16 +1856,16 @@ to the next session.
                                     (older plugin, crash). --stale: heartbeat older than 30 min; --all: every
                                     un-ended record. Ended records stop counting as "active" at once.
   ks project drift [--json]         which project files differ from the template and how.
-  ks project enable | disable       flip `enabled` in .agents/.tksfw.json — the hooks yield when disabled.
+  ks project enable | disable       flip `enabled` in .tksfw/.tksfw.json — the hooks yield when disabled.
   ks project reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]
-                                    start a new generation: clear (or archive to .agents/history/<stamp>/)
+                                    start a new generation: clear (or archive to .tksfw/history/<stamp>/)
                                     all ledgers, STATE.md, the plan and agents. Interactive confirmation
                                     unless --yes; refuses while sessions are active.
 
-Every init/update is recorded in .agents/.tksfw.json (`installs`); the first session afterwards logs it in
+Every init/update is recorded in .tksfw/.tksfw.json (`installs`); the first session afterwards logs it in
 changes.yaml (Layer CORE) — nothing to write by hand.
 """,
-    "routing": """ks routing — model routing tables in .agents/config.toml ([routing.<table>], [tiers], [roles])
+    "routing": """ks routing — model routing tables in .tksfw/config.toml ([routing.<table>], [tiers], [roles])
 
   ks routing list                   every table: match rule, model per tier, which one is pinned / active.
   ks routing show                   the table the hook would use now, with the roles it serves.
@@ -1838,7 +1915,7 @@ EXAMPLES
   ks routing use ibm-openai-cc --session       this session on the OpenAI stack, others untouched
   ks routing resolve report-builder            build tier → its model and effort, via the active table
 """,
-    "hil": """ks hil — the Human-in-the-Loop threshold ([hil] in .agents/config.toml; AGENTS.md § Human in the Loop)
+    "hil": """ks hil — the Human-in-the-Loop threshold ([hil] in .tksfw/config.toml; AGENTS.md § Human in the Loop)
 
   ks hil show                       effective threshold and mode.
   ks hil set [--impact L] [--reversibility L] [--logic and|or] [--mode enforce|advisory]
@@ -1859,7 +1936,7 @@ overrides Archetype; neither overrides Core. changes.yaml Layer: CORE | ARCHETYP
                                                  which files resolve, from where (argument, pin, convention)
                                                  and their status: new | unchanged | changed | missing.
   ks layers pin --archetype P | --spec P | --clear
-                                                 declare non-conventional paths in .agents/.tksfw.json
+                                                 declare non-conventional paths in .tksfw/.tksfw.json
                                                  (keys archetype/spec; pre-3.6.0 keys l3/l4 and flags --l3/--l4 still read).
   ks layers journal                              record the current hashes (baseline for the next start).
   ks layers section                              the pointer block SessionStart injects.
@@ -1867,7 +1944,7 @@ overrides Archetype; neither overrides Core. changes.yaml Layer: CORE | ARCHETYP
 Exit codes for resolve: 0 resolved, 3 nothing resolved, 4 declared but missing. Start execution with the
 ks-start skill ($ks-start in Codex, /tksfw:ks-start in Claude Code); re-read after edits with ks-reload.
 """,
-    "ledger": """ks ledger — the YAML ledgers in .agents/workarea/ (changes, lessons, handoffs, events, decisions) and the plan
+    "ledger": """ks ledger — the YAML ledgers in .tksfw/workarea/ (changes, lessons, handoffs, events, decisions) and the plan
 
   ks ledger check                   validate every ledger shard and the plan (tasks.md); cross-references.
   ks ledger find <id> [--refs] [--json]
@@ -1879,7 +1956,7 @@ ks-start skill ($ks-start in Codex, /tksfw:ks-start in Claude Code); re-read aft
                                     a subagent's briefing.
   ks ledger export all|<kinds> [--out F] [--archive] [--session T] [--csv DIR]
                                     Excel workbook (one sheet per ledger) or CSV files; default
-                                    .agents/workarea/exports/ledgers-<stamp>.xlsx.
+                                    .tksfw/workarea/exports/ledgers-<stamp>.xlsx.
   ks ledger archive-plan [--dry-run]
                                     move completed plan blocks to archive/tasks.md.
   ks ledger archive <ledger|all> --before YYYY-MM-DD [--dry-run]
@@ -1921,7 +1998,7 @@ cloud-synced folder warning. Exit 0; FAIL lines name the step that fixes them.
 VERBS = [
     ("self", "install · setup · version · home", "put ks on PATH, one-shot user setup"),
     ("operator", "set <name> · show", "who you are in the ledgers"),
-    ("project", "init · update · status · sessions · drift · enable · disable · reset", ""),
+    ("project", "init · update · migrate · status · sessions · drift · enable · disable · reset", ""),
     ("routing", "list · show · check · resolve <agent> · use <table> [--session] · use --clear", ""),
     ("hil", "show · set", "human-in-the-loop threshold"),
     ("layers", "resolve · pin · journal · section", "ARCHETYPE and SPEC files"),

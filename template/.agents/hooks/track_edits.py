@@ -3,7 +3,7 @@
 
 Detects edits by HASHING the watched set (workarea ledgers, deliverables registered in
 deliverables.yaml, framework files) before/after each tool call and journals the delta to
-`.agents/workarea/.hook-state/journal.jsonl`. It never reads `tool_input.file_path` (Claude Code
+`.tksfw/workarea/.hook-state/journal.jsonl`. It never reads `tool_input.file_path` (Claude Code
 only) or the transcript (unstable in both harnesses), so the same script behaves identically
 under Codex CLI (`apply_patch`, shell writes, MCP tools) and Claude Code (`Edit`/`Write`, `Bash`,
 MCP tools), and also sees writes made by subagents and by Python helpers.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate `.agents/workarea/STATE.md` — a compact, always-regenerated projection of the current
+"""Generate `.tksfw/workarea/STATE.md` — a compact, always-regenerated projection of the current
 project state (PWF gap C2). It is a **read-first resume cursor, NOT a source of truth**: it copies
 no rule content, it only projects the authoritative files so a resuming (or post-compaction) agent
 can reconstitute state from one short read.
@@ -15,7 +15,7 @@ Sources (authoritative — this script projects, never restates, their content):
                              and dependency come from DOCUMENT order (top→bottom, nested). So
                              "Next action" is the first non-COMPLETED task read top-down — never a
                              sort by ID or by timestamp.
-  * .agents/workarea/*.yaml — ledger counts, open decisions/issues, dangling handoffs.
+  * .tksfw/workarea/*.yaml — ledger counts, open decisions/issues, dangling handoffs.
   * deliverables.yaml      — which deliverables currently exist on disk.
   * .hook-state/journal.jsonl — edits detected by track_edits.py that still lack a changes.yaml
                              entry (so a resuming agent knows what is pending to log).

@@ -4,7 +4,7 @@ description: >
   Mechanics for delegating work to subagents once the decision to delegate has been made (AGENTS.md
   § Subagents holds the decision rules): isolation (git worktree or agent work area), ownership matrix,
   handoff BEGIN/END logging, cleanup and pruning of finished worktrees/work areas, and how to change
-  models via .agents/config.toml. Load when parallelising subagents, when a subagent needs an isolated
+  models via .tksfw/config.toml. Load when parallelising subagents, when a subagent needs an isolated
   place to write, when cleaning up after a phase, or when the Stop hook reports stale work areas.
 ---
 
@@ -20,7 +20,7 @@ owns what happens after the decision. Full text: `references/isolation.md`.
 2. Isolation per agent:
    `python3 .agents/skills/delegate-work/assets/workarea.py create <agent> <task-id> --session <token> [--worktree]`
    (worktree when git is available and parallel writes are needed; otherwise a work area under
-   `.agents/workarea/<agent>/<session>.<task-id>.<n>/`). The token is shown at session start; the
+   `.tksfw/workarea/<agent>/<session>.<task-id>.<n>/`). The token is shown at session start; the
    instance `n` is allocated for you. The command prints the path to hand to the agent.
 3. Log the handoff BEGIN (`yaml-log-entry`), spawn, log END + event on return.
 4. Clean up: `… prune <agent> <task-id>` after merge/validation; `… list` and `… prune --stale`

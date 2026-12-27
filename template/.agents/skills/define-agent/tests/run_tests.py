@@ -4,7 +4,7 @@ import os, sys, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 V = os.path.join(HERE, "..", "assets", "validate_agent.py")
 FX = os.path.join(HERE, "fixtures")
-MODELS = os.path.join(HERE, "..", "..", "..", "config.toml")
+MODELS = os.path.join(HERE, "..", "..", "..", "..", ".tksfw", "config.toml")
 CASES = [  # (fixture, expected exit, substring expected in output)
     ("good/sources-researcher.toml", 0, "ok"),
     ("bad/atlas.toml", 2, "not in the vocabulary"),

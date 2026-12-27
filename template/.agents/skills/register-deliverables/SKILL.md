@@ -1,7 +1,7 @@
 ---
 name: register-deliverables
 description: >
-  Populate or refresh the deliverables registry .agents/workarea/deliverables.yaml — the single
+  Populate or refresh the deliverables registry .tksfw/workarea/deliverables.yaml — the single
   source of truth for "what is a deliverable" in this project, read by the Stop hook and the
   project's deliverable-aware verification tooling. Extract the deliverable set from an archetype
   spec doc, a project spec doc, or an interactive conversation, then write and validate it. Use at
@@ -10,7 +10,7 @@ description: >
 
 # Register deliverables
 
-Build `.agents/workarea/deliverables.yaml` so the method-bound tooling can detect deliverable edits
+Build `.tksfw/workarea/deliverables.yaml` so the method-bound tooling can detect deliverable edits
 without hardcoding any naming scheme. The registry is a **mutable manifest** (re-edited when the set
 changes) — NOT an append-only ledger. This skill owns the schema (below and in
 `../yaml-log-entry/references/schemas.md § Deliverables Registry`); `AGENTS.md § Deliverables Registry`
@@ -49,10 +49,10 @@ Authoring rules (enforced by the validator — get them right up front):
 
 ## Procedure
 1. Read the chosen source doc (or elicit interactively) and extract, per deliverable: ID, Title, Path.
-2. Write `.agents/workarea/deliverables.yaml` with a header marking it a REGISTRY and the entries above.
+2. Write `.tksfw/workarea/deliverables.yaml` with a header marking it a REGISTRY and the entries above.
 3. **Validate** (the PostToolUse hook also does this automatically on write):
    ```bash
-   python3 ../yaml-log-entry/assets/validate_yaml_log.py .agents/workarea/deliverables.yaml deliverables
+   python3 ../yaml-log-entry/assets/validate_yaml_log.py .tksfw/workarea/deliverables.yaml deliverables
    ```
    Fix any reported problem (bad ID, Title > 80, non-relative/`..`/bare-glob Path, missing field).
 

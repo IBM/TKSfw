@@ -8,7 +8,7 @@ references it.
     find_entry.py <ID> --json
 
 Handoff stems match both halves (`7Kd2Rf9Q` → `7Kd2Rf9Q-BEGIN` and `-END`). Searched files:
-`.agents/workarea/{changes,lessons,handoffs,events,decisions,deliverables}.yaml`, `archive/*.yaml`,
+`.tksfw/workarea/{changes,lessons,handoffs,events,decisions,deliverables}.yaml`, `archive/*.yaml`,
 `tasks.md`, `archive/tasks.md` (and legacy `tasks-archive.md`). Std lib only; exit 0 found / 1 not found.
 """
 import sys
@@ -19,6 +19,7 @@ import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import layout  # noqa: E402
 from validate_yaml_log import load_entries   # noqa: E402
 
 ENTRY_START = re.compile(r'^-\s+["\']?([0-9A-Za-z]{1,32}(?:-(?:BEGIN|END))?)["\']?:\s*$')
@@ -28,17 +29,7 @@ LEDGERS = ("changes.yaml", "lessons.yaml", "handoffs.yaml", "events.yaml", "deci
 
 
 def workarea():
-    p = os.environ.get("TKSFW_PROJECT_ROOT")
-    if p:
-        return os.path.join(p, ".agents", "workarea")
-    cur = os.getcwd()
-    while True:
-        if os.path.isdir(os.path.join(cur, ".agents", "workarea")):
-            return os.path.join(cur, ".agents", "workarea")
-        parent = os.path.dirname(cur)
-        if parent == cur:
-            sys.exit("no .agents/workarea found upward from cwd (set TKSFW_PROJECT_ROOT)")
-        cur = parent
+    return layout.resolve(layout.project_root()).workarea
 
 
 def files(wa):

@@ -2,6 +2,31 @@
 
 All notable changes to TKSfw. Format: Keep a Changelog; versions follow semver (`VERSION`).
 
+## [4.0.0] — Unreleased
+
+TKSfw gets its own folder in the project. Major version: the manifest path is part of the compatibility promise. ADR 0018.
+
+### Changed
+- The work area, manifest, `config.toml`, `worktrees/` and `history/` move from `.agents/` to `.tksfw/`; their contents and structure are unchanged. `.agents/` keeps `agents/`, `skills/` and, in full mode, `hooks/`.
+- One path resolver (`yaml-log-entry/assets/layout.py`) for hooks, skill scripts, `new_project.py` and `ks`.
+- Projects not migrated yet keep working in `.agents/` throughout 4.x; SessionStart, `ks project drift` and `ks doctor` say so.
+- `ks` skips a recorded framework home older than 4.0.0.
+
+### Added
+- `ks project migrate [dir] [--dry-run] [--force]`; `ks project update` migrates in the same step. Refuses, changing nothing, on active sessions, agent worktrees, diverging duplicates or edited framework scripts that hard-code the old paths. Also folds in leftovers that an older version or a sync wrote to `.agents/`.
+- `ks self setup` refreshes an outdated bootstrap stanza in place; `ks doctor` flags it.
+- AGENTS.md: a missing session-start block means the plugin is missing or older than the project — the model reports it.
+- `tests/test_layout.py`: layout and migration suite on projects created with the 3.7.1 release.
+
+### Fixed
+- An installation older than the project advised `ks project update`, which downgraded the project. SessionStart, `ks doctor`, `status` and `drift` now say to upgrade the installation, and `update` refuses (`--allow-downgrade`).
+- `cross_check.py` and `tasks_lint.py` defaulted to a path inside the plugin in plugin mode; `integrity_checks.py` looked for the registry in `.claude/workarea`.
+
+### Upgrading from 3.x
+1. Upgrade the framework on **every** machine that opens the project: 3.7.1 and older are inert in a migrated project, without a warning.
+2. `ks self setup` once per machine.
+3. Per project, with no session open: `ks project migrate --dry-run`, then `ks project migrate`; review the files it lists and commit.
+
 ## [3.7.1] — 2026-09-14
 
 ### Fixed

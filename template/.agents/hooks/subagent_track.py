@@ -5,7 +5,7 @@
     python3 .agents/hooks/subagent_track.py --start      (SubagentStart)
     python3 .agents/hooks/subagent_track.py --stop       (SubagentStop)
 
-State: .agents/workarea/.hook-state/subagents.json  {"live": {<id>: {"turn", "agent", "ts"}}}
+State: .tksfw/workarea/.hook-state/subagents.json  {"live": {<id>: {"turn", "agent", "ts"}}}
   * id = payload agent_id | tool_use_id | task_name | a counter — whatever both harnesses provide.
   * A main-session Stop clears the set (check_ledgers_on_stop.py calls `clear()`): when `main` stops,
     every child has returned, so a missed SubagentStop can never wedge future spawns.
@@ -115,7 +115,7 @@ def briefing(payload):
                                 title="Ledger briefing")
         if not text:
             return ""
-        head = (f"TKSfw briefing for {agent or 'this subagent'} from the project ledgers (`.agents/workarea/`). "
+        head = (f"TKSfw briefing for {agent or 'this subagent'} from the project ledgers (`{H.WORKAREA_REL}/`). "
                 "Respect decisions in force; report issues and results back in your END handoff and events; "
                 "write ledger entries only in this session's shards.\n")
         return head + text

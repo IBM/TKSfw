@@ -1,8 +1,8 @@
 # build output (release ZIPs); plugins/tksfw/ IS committed (refreshed by tools/build_plugin.py)
 # dist/
 # project runtime state must never be committed from a template test run
-template/.agents/workarea/.hook-state/
-template/.agents/workarea/STATE.md
+template/.tksfw/workarea/.hook-state/
+template/.tksfw/workarea/STATE.md
 template/.claude/*
 !template/.claude/settings.json
 template/.codex/hooks.json

@@ -2,7 +2,7 @@
 """Validate the project's YAML files against `references/schemas.md` (§ YAML-based Logs /
 § Deliverables Registry).
 
-Four append-only LEDGER kinds live under `.claude/workarea/`:
+Four append-only LEDGER kinds live under `.tksfw/workarea/`:
   changes   -> changes.yaml    (ChangeID  -> AuthorAgent, Model, Timestamp, Layer,
                                  Title, Description, StateBefore, StateAfter, Remarks;
                                  Layer is the enum CORE|ARCHETYPE|PROJECT (legacy METHOD accepted) — see
@@ -37,8 +37,8 @@ Design constraints (see tasks.md D5):
 
 Usage:
     python3 validate_yaml_log.py <file> [kind]
-    python3 validate_yaml_log.py .claude/workarea/changes.yaml
-    python3 validate_yaml_log.py .claude/workarea/handoffs.yaml handoffs
+    python3 validate_yaml_log.py .tksfw/workarea/changes.yaml
+    python3 validate_yaml_log.py .tksfw/workarea/handoffs.yaml handoffs
 
 If `kind` is omitted it is inferred from the filename. Exit 0 = valid, 1 = problems.
 """
@@ -133,16 +133,16 @@ HIL_DEFAULT = {"impact": "HIGH", "reversibility": "HARD", "logic": "or", "mode":
 
 
 def hil_policy(ledger_path=None):
-    """[hil] from .agents/config.toml next to the workarea (2.1.0): the Human-in-the-Loop threshold.
+    """[hil] from .tksfw/config.toml next to the workarea (2.1.0): the Human-in-the-Loop threshold.
     Defaults: Impact >= HIGH OR Reversibility >= HARD, enforce (2.3.0; was AND in 2.1–2.2). Bad values fall back per key."""
     pol = dict(HIL_DEFAULT)
     cands = []
     if ledger_path:
-        ag = os.path.dirname(os.path.dirname(os.path.abspath(ledger_path)))
-        cands += [os.path.join(ag, "config.toml"), os.path.join(ag, "config.toml")]
+        ag = os.path.dirname(os.path.dirname(os.path.abspath(ledger_path)))     # .tksfw/ (or .agents/, pre-4.0.0)
+        cands += [os.path.join(ag, "config.toml"), os.path.join(ag, "models.toml")]
     root = os.environ.get("TKSFW_PROJECT_ROOT")
     if root:
-        cands += [os.path.join(root, ".agents", "config.toml"), os.path.join(root, ".agents", "config.toml")]
+        cands += [os.path.join(root, d, n) for d, n in ((".tksfw", "config.toml"), (".agents", "config.toml"), (".agents", "models.toml"))]
     for mp in cands:
         if os.path.isfile(mp):
             try:

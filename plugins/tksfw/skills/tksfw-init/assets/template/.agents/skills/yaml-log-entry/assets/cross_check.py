@@ -23,7 +23,7 @@ tasks). Evidence FKs are checked on the LIVE tasks.md only (the archive is froze
 Exit 1 on any ERROR (a genuine dangling FK); WARNs (e.g. an open handoff) do not fail. Runs as part
 of the `verify-integrity` sweep — NOT a per-write PostToolUse gate (it is multi-file).
 
-Usage: python3 cross_check.py [--workarea <dir>]   (default: the project's .claude/workarea)
+Usage: python3 cross_check.py [--workarea <dir>]   (default: the project's .tksfw/workarea)
 Std lib only.
 """
 import sys
@@ -31,10 +31,10 @@ import re, os
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import layout  # noqa: E402
 from validate_yaml_log import load_entries
 from tasks_parse import parse_tasks
 
-DEFAULT_WORKAREA = os.path.normpath(os.path.join(HERE, "..", "..", "..", "workarea"))
 
 # Event (EventType -> statuses) that legitimately CLOSE a task (terminal-positive).
 CLOSING = {
@@ -83,7 +83,7 @@ def _parse_tasks_file(name, workarea):
         return []
 
 
-def check(workarea=DEFAULT_WORKAREA):
+def check(workarea):
     """Return (errors, warns)."""
     errors, warns = [], []
 
@@ -164,12 +164,12 @@ def check(workarea=DEFAULT_WORKAREA):
 
 
 def main():
-    workarea = DEFAULT_WORKAREA
+    workarea = None
     if "--workarea" in sys.argv:
         i = sys.argv.index("--workarea")
         if i + 1 < len(sys.argv):
             workarea = sys.argv[i + 1]
-    errors, warns = check(workarea)
+    errors, warns = check(workarea or layout.resolve(layout.project_root()).workarea)
     for w in warns:
         print("WARN:", w)
     if errors:

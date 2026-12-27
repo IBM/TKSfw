@@ -30,10 +30,14 @@ Output: "<ID>\\t<YYYY-MM-DD hh:mm:ss>"  (tab-separated, one line); with --stamp 
 Needs:  stdlib only. Uses pyyaml to read existing IDs if importable, else a line scan.
 """
 import sys
+import os
 import re
 import secrets
 import argparse
 from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import layout  # noqa: E402
 
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"  # base62
 # Top-level list entry whose key is the ID (optionally with a -BEGIN/-END handoff suffix).
@@ -101,7 +105,7 @@ def _session(args):
     if args.session:
         return args.session
     # single active session on this project (hook-state sessions/ next to the ledger, or under cwd)
-    for base in ([os.path.dirname(os.path.abspath(args.logfile))] if args.logfile else []) + [os.path.join(os.getcwd(), ".agents", "workarea")]:
+    for base in ([os.path.dirname(os.path.abspath(args.logfile))] if args.logfile else []) + [layout.resolve(os.getcwd()).workarea]:
         d = os.path.join(base, ".hook-state", "sessions")
         try:
             act = []
@@ -127,7 +131,7 @@ def emit(eid, ts, args):
         base = os.path.basename(args.logfile)
         m = re.match(r"^(changes|lessons|handoffs|events|decisions)(?:\.[0-9A-Za-z]{8})?\.yaml$", base)
         if m:
-            print(f"# file: {os.path.join(os.path.dirname(args.logfile) or '.agents/workarea', f'{m.group(1)}.{tok}.yaml')}   (your shard — other shards are read-only)")
+            print(f"# file: {os.path.join(os.path.dirname(args.logfile) or layout.resolve(os.getcwd()).workarea_rel, f'{m.group(1)}.{tok}.yaml')}   (your shard — other shards are read-only)")
     print(f"- {eid}:")
     print(f'    Timestamp: "{ts}"')
     print(f"    OwnerSessionId: {_session(args)}")

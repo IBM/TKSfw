@@ -8,7 +8,7 @@ file (ERROR = syntactic, blocks the write via the PostToolUse hook; WARN = evide
 
 ## File
 
-- Format: Markdown. Location: `.agents/workarea/tasks.md` (live plan); `.agents/workarea/archive/tasks.md`
+- Format: Markdown. Location: `.tksfw/workarea/tasks.md` (live plan); `.tksfw/workarea/archive/tasks.md`
   (frozen history, never linted; legacy name `tasks-archive.md` is migrated by `archive_ledger.py plan`).
 
 ## Line grammar
@@ -62,4 +62,4 @@ file (ERROR = syntactic, blocks the write via the PostToolUse hook; WARN = evide
 ## Harness task tools
 
 `tasks.md` is the source of truth. Codex `update_plan` / Claude Code `TaskCreate` are an ephemeral
-in-session aid — outside `.agents/workarea/` and the audit trail — and never a substitute.
+in-session aid — outside `.tksfw/workarea/` and the audit trail — and never a substitute.

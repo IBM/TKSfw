@@ -1,7 +1,7 @@
 ---
 name: yaml-log-entry
 description: >
-  Authoring reference and tooling for the project's YAML ledgers under .agents/workarea/ —
+  Authoring reference and tooling for the project's YAML ledgers under .tksfw/workarea/ —
   changes.yaml, lessons.yaml, handoffs.yaml, events.yaml, the mutable decisions.yaml log and the
   deliverables.yaml registry — and for the activity plan tasks.md / tasks-archive.md. LOAD THIS SKILL
   BEFORE writing or editing any of those files: it holds the field schemas, enums, formatting rules and
@@ -36,7 +36,7 @@ The hooks live in `.agents/hooks/` (single source `hooks.json`, mirrored to `.co
 4. Validate with `assets/validate_yaml_log.py` (the hook does it too; a failure comes back as the
    tool result — fix it before doing anything else).
 
-## The logs (all under `.agents/workarea/`)
+## The logs (all under `.tksfw/workarea/`)
 Each file is a YAML **list of single-key mappings** — the entry ID is the key, its fields are the
 nested mapping (this is what makes entries foldable). Ledger IDs are 8-char base62; HandoffIDs are
 composite `<base62-8>-<BEGIN|END>`. Full field lists, enums, and canonical examples: `references/schemas.md`.
@@ -56,9 +56,9 @@ timestamp) is validated by the same tool — see the `register-deliverables` ski
 ## Mint an ID + timestamp — don't invent them
 An LLM is a poor RNG and has no authoritative clock, so both are computed and checked unique:
 ```bash
-python3 assets/new_entry_id.py .agents/workarea/changes.yaml           # -> <ID>\t<timestamp>
-python3 assets/new_entry_id.py .agents/workarea/handoffs.yaml --handoff BEGIN     # -> <stem>-BEGIN
-python3 assets/new_entry_id.py .agents/workarea/handoffs.yaml --handoff END --stem <stem>  # END reuses stem
+python3 assets/new_entry_id.py .tksfw/workarea/changes.yaml           # -> <ID>\t<timestamp>
+python3 assets/new_entry_id.py .tksfw/workarea/handoffs.yaml --handoff BEGIN     # -> <stem>-BEGIN
+python3 assets/new_entry_id.py .tksfw/workarea/handoffs.yaml --handoff END --stem <stem>  # END reuses stem
 ```
 Pass the target file so the new ID is guaranteed absent from it. For a **historical** entry the live
 clock is wrong — keep the ID but override the timestamp with the entry's real date (unknown
@@ -70,11 +70,11 @@ Runs a whole-file parse **and** per-entry schema check (exact fields, base62 ID,
 `N/A` placeholders, Decision `LastUpdate` format + `Impact`/`Reversibility`/`ConfirmationType`/`Status`
 enums + `RelatedTo` block-list shape):
 ```bash
-python3 assets/validate_yaml_log.py .agents/workarea/changes.yaml            # kind inferred from name
-python3 assets/validate_yaml_log.py .agents/workarea/handoffs.yaml handoffs   # or pass kind explicitly
+python3 assets/validate_yaml_log.py .tksfw/workarea/changes.yaml            # kind inferred from name
+python3 assets/validate_yaml_log.py .tksfw/workarea/handoffs.yaml handoffs   # or pass kind explicitly
 ```
 Exit 0 = valid; exit 1 = problems (printed per entry). The `PostToolUse` hook runs this automatically
-on every write to a `.agents/workarea/*.yaml` file, so an invalid entry is caught at write time.
+on every write to a `.tksfw/workarea/*.yaml` file, so an invalid entry is caught at write time.
 
 ## Cross-ledger integrity + plan lint (multi-file — run in the verify-integrity sweep)
 Per-file validity does not prove the *graph* is consistent, and `tasks.md` (Markdown) is not covered
@@ -104,7 +104,7 @@ When you extend a schema/enum in `references/schemas.md`, update the validator *
 - **No legacy upgrade.** This skill does not rewrite non-conformant files. If an old-format log is
   ever encountered, normalize it deliberately on the spot; do not run a blind converter that could
   downgrade a conformant ledger.
-- **Scope.** These are internal `.agents/workarea/` ledgers, not `D*` deliverables.
+- **Scope.** These are internal `.tksfw/workarea/` ledgers, not `D*` deliverables.
 
 ## Activity plan (`tasks.md`)
 
@@ -122,7 +122,7 @@ with the expected grammar; evidence findings (COMPLETED leaf without `[ev:…]`)
 
 ## Partitioned ledgers (1.7.0)
 
-Write only your own shards: `.agents/workarea/<ledger>.<token>.yaml` (the token is shown at session
+Write only your own shards: `.tksfw/workarea/<ledger>.<token>.yaml` (the token is shown at session
 start; `assets/new_entry_id.py <ledger> --stamp` prints the exact file). Other sessions' shards and the
 unsuffixed legacy files are read-only — the hook rejects writes to them. Read everything: STATE.md,
 `cross_check.py`, `find_entry.py` and `ks ledger check` merge all shards. Decisions are append-only: to
@@ -148,6 +148,6 @@ change. Parallel sessions on one project are tolerated (guarded, attributed), no
 | `python3 assets/archive_ledger.py <ledger|all> --before YYYY-MM-DD [--dry-run]` | move closed history to `archive/<ledger>.yaml` (`references/schemas.md § Archives`) — archive first, then remove; the hook enforces that order |
 
 | `python3 assets/digest.py [--task T]` | what the ledgers say about the project or one task: blocked gates, decisions in force, pending decisions, open issues, in-flight handoffs, recent lessons/changes, evidence chain — consult before planning or deciding (AGENTS.md § Task Management 8) |
-| `python3 assets/export_ledgers.py all|<kinds> [--out F] [--archive] [--session T] [--csv DIR]` | formatted Excel workbook (or CSV) of the ledgers — Summary + one sheet per kind, shards merged; std-lib writer `assets/xlsx_lite.py`. Output under `.agents/workarea/exports/` (not a deliverable; log an `events` entry if it leaves the project) |
+| `python3 assets/export_ledgers.py all|<kinds> [--out F] [--archive] [--session T] [--csv DIR]` | formatted Excel workbook (or CSV) of the ledgers — Summary + one sheet per kind, shards merged; std-lib writer `assets/xlsx_lite.py`. Output under `.tksfw/workarea/exports/` (not a deliverable; log an `events` entry if it leaves the project) |
 
 All of these are also reachable as `ks ledger find | export | archive-plan | archive` (`docs/ks.md`).

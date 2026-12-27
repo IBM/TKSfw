@@ -21,11 +21,11 @@ calls this skill for the integrity evidence its conformance record needs.
 ## Checks
 
 ### 1. YAML process logs valid (logs are not deliverables)
-Validate every `.agents/workarea/` log with the **yaml-log-entry** validator (the `PostToolUse` hook
+Validate every `.tksfw/workarea/` log with the **yaml-log-entry** validator (the `PostToolUse` hook
 also does this on write):
 ```bash
 for f in changes lessons handoffs events decisions deliverables; do
-  python3 ../yaml-log-entry/assets/validate_yaml_log.py .agents/workarea/$f.yaml
+  python3 ../yaml-log-entry/assets/validate_yaml_log.py .tksfw/workarea/$f.yaml
 done
 ```
 
@@ -64,7 +64,7 @@ sweep reads them from its project's inputs and passes them here). This skill nev
 ```bash
 python3 assets/integrity_checks.py --aliases <ALIAS1> <ALIAS2> ... --require-aliases   # + clean-folder scan
 ```
-`integrity_checks.py` discovers the document deliverables from `.agents/workarea/deliverables.yaml`
+`integrity_checks.py` discovers the document deliverables from `.tksfw/workarea/deliverables.yaml`
 (registry; legacy `D*.md`/`D*.yaml` fallback) and confirms none contain any supplied alias, then
 walks the tree for `__pycache__`, `.DS_Store`, `*.pyc`, `*.tmp`, and Office lock files (`~$…`).
 Scan an explicit set instead with `--files a b …`.

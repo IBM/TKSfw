@@ -1,4 +1,4 @@
-# TKSfw project configuration (.agents/config.toml) — one file, four concerns:
+# TKSfw project configuration (.tksfw/config.toml) — one file, four concerns:
 #   [routing.*] + [tiers] [roles] [naming]   model routing: the ONLY place where model IDs live
 #   [hil]                                    Human-in-the-Loop threshold        (`ks hil show|set`)
 #   [state]                                  ledger digest budgets              (STATE.md / briefings)

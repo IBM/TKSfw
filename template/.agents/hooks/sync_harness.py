@@ -7,7 +7,7 @@
                                                                 symlink (`../../.agents/skills/<name>`)
                                                                 or a managed copy (see --mode)
   .agents/agents/<name>.toml ──►  .codex/agents/<name>.toml    Codex mirror (model lines rendered
-                                                                from the tier in .agents/config.toml)
+                                                                from the tier in .tksfw/config.toml)
                              ──►  .claude/agents/<name>.md     Claude Code mirror (frontmatter: name,
                                                                 description, model, effort, tools).
                                                                 Both are managed by agentlib.py; the

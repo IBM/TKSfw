@@ -5,7 +5,7 @@ Matcher (hooks.json): `^(Agent|Task)$|spawn_agent`. Codex exposes `spawn_agent` 
 Claude Code exposes `Agent` (formerly `Task`).
 
 At every spawn the hook
-  1. loads `.agents/config.toml` fresh from disk (so edits apply to the next spawn: no restart,
+  1. loads `.tksfw/config.toml` fresh from disk (so edits apply to the next spawn: no restart,
      no hook re-trust — the script itself does not change),
   2. selects the routing table for the provider this session is connected to
      ($TKSFW_ROUTING → `selected = "<table>"` in config.toml (`ks routing use`) → Codex
@@ -19,7 +19,7 @@ At every spawn the hook
                                             per-invocation effort parameter)
      plus `additionalContext` telling the orchestrator which model the child runs on so the
      Handoff/Event ledger `Model:` field is recorded from fact.
-  5. journals the decision to .agents/workarea/.hook-state/routing.jsonl.
+  5. journals the decision to .tksfw/workarea/.hook-state/routing.jsonl.
 
 Unknown role → DENY (or allow-unchanged when on_unknown_role = "inherit"). Missing routing for
 the current provider → DENY with the list of available tables (fail loud, never silently on the
@@ -216,11 +216,11 @@ def resolve(table, name, harness, payload=None, check_agent=True):
         avail = sorted((table.get("routing") or {}).keys())
         return {"ok": False, "reason": (f"TKSfw routing: no [routing.*] table for this provider "
                                         f"(selection={how}, key={key!r}); available: {avail}. "
-                                        f"Set TKSFW_ROUTING=<key> or add the table to .agents/config.toml.")}
+                                        f"Set TKSFW_ROUTING=<key> or add the table to .tksfw/config.toml.")}
     role, tier, base = resolve_role(table, name)
     if tier is None:
         return {"ok": False, "unknown_role": True, "routing": key,
-                "reason": (f"TKSfw routing: agent {name!r} has no role in [roles] of .agents/config.toml "
+                "reason": (f"TKSfw routing: agent {name!r} has no role in [roles] of .tksfw/config.toml "
                            f"(known roles: {sorted((table.get('roles') or {}).keys())}). Name agents "
                            f"<family>-<role> per AGENTS.md § Agent Naming, or add the role.")}
     entry = tab.get(tier)

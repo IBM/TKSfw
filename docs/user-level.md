@@ -15,7 +15,7 @@ every folder that has not opted in, and can create or disarm a project instance 
 The stanza is short on purpose: `~/.codex/AGENTS.md` shares the 32 KiB `project_doc_max_bytes` budget
 with every project's own AGENTS.md ([Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md)),
 and `~/.claude/CLAUDE.md` is concatenated before every project file ([Claude Code memory](https://code.claude.com/docs/en/memory)).
-It says three things: the method applies only where `.agents/.tksfw.json` is enabled; elsewhere do
+It says three things: the method applies only where `.tksfw/.tksfw.json` is enabled; elsewhere do
 nothing; use `tksfw-init` when asked to set up a project.
 
 ## The `ks` command
@@ -42,8 +42,8 @@ The SessionStart hook shows the resolved value on every start; ledger entries wi
 
 | Folder state | Hooks | Skills | Model routing |
 |---|---|---|---|
-| No `.agents/.tksfw.json` (and no `AGENTS.md`/`.agents/workarea`) | exit 0 before touching anything — nothing is created | visible but the stanza says not to apply the method | none |
-| `.tksfw.json` with `"enabled": true` (plugin-mode project) | active; state in `.agents/workarea/.hook-state/` | active | active |
+| No `.tksfw/.tksfw.json` (and no `AGENTS.md`/`.tksfw/workarea`) | exit 0 before touching anything — nothing is created | visible but the stanza says not to apply the method | none |
+| `.tksfw.json` with `"enabled": true` (plugin-mode project) | active; state in `.tksfw/workarea/.hook-state/` | active | active |
 | `.tksfw.json` with `"enabled": false` | inert | visible, inert by instruction | none |
 | Project with its own `.agents/hooks/hooks.json` (full mode) | plugin instance **yields**; the in-project hooks run | both sets visible (Claude Code namespaces the plugin's) — prefer one layout per project | in-project hook |
 
@@ -66,7 +66,7 @@ in major.minor; `--update` clears it.
 
 | Switch | Harness | Effect |
 |---|---|---|
-| `"enabled": false` in `.agents/.tksfw.json` (`tksfw-init --disable`) | both | hooks and routing inert; files untouched; the stanza tells the model the method does not apply |
+| `"enabled": false` in `.tksfw/.tksfw.json` (`tksfw-init --disable`) | both | hooks and routing inert; files untouched; the stanza tells the model the method does not apply |
 | `"enabledPlugins": {"tksfw@tksfw": false}` in `.claude/settings.local.json` (you) or `.claude/settings.json` (team) | Claude Code | plugin fully unloaded for that project; project settings beat user settings ([settings reference](https://code.claude.com/docs/en/settings-reference)) |
 | `disableAllHooks: true` in a project settings file | Claude Code | all non-managed hooks off |
 | `/plugins` → Space on **tksfw** | Codex | user-wide, not per project — use the manifest switch for one project |
@@ -85,5 +85,5 @@ Tolerated and guarded, not a design target. Each session gets a token at start; 
 | Codex user-level hooks cannot be disabled by a project | "higher-precedence config layers don't replace lower-precedence hooks" ([Codex hooks](https://learn.chatgpt.com/docs/hooks)); the guard is what makes them safe |
 | A Claude Code project that enables `tksfw@tksfw` in `.claude/settings.json` overrides your user-level `false` | opt out in `.claude/settings.local.json` |
 | Plugin directories are ephemeral on update | nothing is written there; state is project-local |
-| Provider tables | after `tksfw-init`, review `[routing.<provider>]` in `.agents/config.toml` for this machine's provider (`route_model.py --print`) |
+| Provider tables | after `tksfw-init`, review `[routing.<provider>]` in `.tksfw/config.toml` for this machine's provider (`route_model.py --print`) |
 | Re-trust | Codex asks to re-trust plugin hooks after each plugin update that changes a hook script |
