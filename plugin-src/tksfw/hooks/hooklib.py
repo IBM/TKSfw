@@ -221,19 +221,27 @@ def install_line():
     inst = m.get("installs") or []
     if not inst:
         return ""
-    last = inst[-1]
-    ts = str(last.get("ts") or "")
+    logged = ""                                            # newest CORE-layer change: covers every install before it
     try:
-        for _i, f in load_kind("changes"):
-            if change_layer(f.get("Layer")) == "CORE" and str(f.get("Timestamp", "")) >= ts:
-                return ""
+        logged = max([str(f.get("Timestamp", "")) for _i, f in load_kind("changes") if change_layer(f.get("Layer")) == "CORE"], default="")
     except Exception as e:
         log(f"install_line: {e}")
+    pending = [i for i in inst if str(i.get("ts") or "") > logged]
+    mods = [i for i in pending if i.get("module")]
+    lines = []
+    if mods:                                               # 5.1.0: `ks module` operations
+        lines.append("Module changes not yet recorded: " + ", ".join(f"{i['action'].replace('module-', '')} {i['module']} {i.get('version') or ''} ({str(i.get('ts'))[:16]})" for i in mods[-6:])
+                     + " — log them now in one changes.yaml entry (Layer CORE).")
+    pending = [i for i in pending if not i.get("module")]
+    if not pending:
+        return "\n".join(lines)
+    last = pending[-1]
+    ts = str(last.get("ts") or "")
     verb = "installed" if last.get("action") == "init" else "updated to"
     who = f" by {last['operator']}" if last.get("operator") else ""
     return (f"TKSfw {verb} v{last.get('version', '?')} on {ts[:16]}{who} — not yet recorded: "
             f"log it now in changes.yaml (Layer CORE, Title \"TKSfw v{last.get('version', '?')} {verb.split()[0]}\"); "
-            "the operator was told this happens automatically.")
+            "the operator was told this happens automatically." + "".join("\n" + l for l in lines))
 
 
 def generation_line():
@@ -496,7 +504,7 @@ def config_view(payload):
     """The configuration the model was told about (or should be): routing table, pin, armed flag,
     operator, config.toml hash. Compared at every prompt against the session record → change notice."""
     view = {"enabled": armed()[0], "operator": operator() or "", "models_hash": None,
-            "routing": None, "routing_how": None, "selected": None, "hil": None}
+            "routing": None, "routing_how": None, "selected": None, "hil": None, "modules": {}}
     try:
         if os.path.isfile(MODELS_TOML):
             view["models_hash"] = sha256_file(MODELS_TOML)
@@ -506,6 +514,8 @@ def config_view(payload):
             view["hil"] = V.hil_describe(V.hil_policy(os.path.join(WORKAREA, "decisions.yaml")))
         except Exception as e:
             log(f"config_view: hil: {e}")
+        import modules
+        view["modules"] = {m["id"]: f"{m['decl'].get('version')} {'enabled' if modules.enabled(m) else 'disabled'}" for m in modules.installed()}
         import route_model as RM
         table = RM.load_table()
         if table:
@@ -541,6 +551,9 @@ def config_changes(payload, update=True):
             lines.append(f"`{CONFIG_TOML_REL}` changed (tiers/roles/limits) — applies to the next spawn.")
         if now["operator"] != old.get("operator"):
             lines.append(f"Operator now `{now['operator'] or 'UNKNOWN'}` (was `{old.get('operator') or 'UNKNOWN'}`) — use it as OwnerSessionUserName from here on.")
+        if now["modules"] != old.get("modules", {}):
+            lines.append("Project modules now: " + (", ".join(f"{k} {v}" for k, v in now["modules"].items()) or "none")
+                         + " — its agents and gates apply from here on; re-read the archetype if the layers block changed (`ks layers resolve`).")
         if now["enabled"] != old.get("enabled"):
             lines.append("Framework " + ("ARMED again in this project." if now["enabled"] else "DISARMED in this project (hooks inert)."))
     if update and (old is None or lines):

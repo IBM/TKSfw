@@ -80,6 +80,8 @@ and survives a plugin update.
 
 Tolerated and guarded, not a design target. Each session gets a token at start; the hooks attribute changes per session, keep the live-subagent cap per session, key work areas by `<session>.<task>.<instance>`, and block lost updates on ledgers and `tasks.md` (entries that disappear are named and must be restored). A second active session is announced at SessionStart. Coordinate before editing the same files; a rewrite cannot be rolled back, only rejected.
 
+A module (`docs/modules.md`) has its own switch per project: `ks module disable <id>`.
+
 ## Constraints to remember
 
 | Constraint | Note |

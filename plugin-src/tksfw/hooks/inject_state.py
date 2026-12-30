@@ -30,6 +30,7 @@ import hooklib as H  # noqa: E402
 import refresh_state  # noqa: E402
 import route_model  # noqa: E402
 import layers  # noqa: E402
+import modules  # noqa: E402
 
 MAX_CHARS = 9000        # < Claude 10,000-char cap and ≈ Codex 2,500-token default cap
 
@@ -140,11 +141,16 @@ def emit_layers(payload, ctx):
     return layers.section(res)
 
 
+def emit_modules(payload, ctx):
+    """Section `modules` (5.1.0): installed project modules, enabled or not, and what keeps one from working."""
+    return modules.section()
+
+
 # Emitter registry: (id, priority, function). The assembler renders in this order; `state` is the
 # one section that may be truncated to fit the global budget — every other section is small by
 # contract (each emitter caps itself) and is reserved first. A failing emitter degrades to a one-line
 # error marker; the injection itself never fails.
-SECTIONS = (("state", emit_state), ("layers", emit_layers))
+SECTIONS = (("state", emit_state), ("layers", emit_layers), ("modules", emit_modules))
 
 
 def assemble(payload, ctx, limit=MAX_CHARS):

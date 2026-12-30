@@ -72,7 +72,9 @@
      section`, `ks project status` line; `new_project --update` keeps the `layers` stanza; ks-start
      skill bundled and mirrored; Codex prompts reference the new files; AGENTS.md section + no legacy
      `_project-archetype.md` mention; kernel < 19,000 B
- 24. Layout `.tksfw/` + migration from `.agents/` (4.0.0): tests/test_layout.py (own process, real 3.7.1 projects)
+ 24. Layout `.tksfw/`, migration from `.agents/` (4.0.0) and updates from 4.0.0: tests/test_layout.py (own process,
+     projects made with the real releases)
+ 25. Shared settings files and project modules (5.0.0 / 5.1.0): tests/test_settings.py, tests/test_modules.py (own processes)
 """
 import sys
 sys.dont_write_bytecode = True
@@ -134,6 +136,8 @@ def main():
     # 24 — layout + migration suite: independent of everything below, so it runs alongside
     layout_suite = subprocess.Popen([PY, os.path.join(REPO, "tests", "test_layout.py")], stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    others = {n: subprocess.Popen([PY, os.path.join(REPO, "tests", n)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              for n in ("test_settings.py", "test_modules.py")}
     # 1 — skill suite
     r = run([PY, os.path.join(REPO, "plugin-src", "tksfw", "skills", "yaml-log-entry", "tests", "run_tests.py")])
     check("yaml-log-entry suite", r.returncode == 0 and "cases passed" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
@@ -1310,7 +1314,7 @@ def main():
         check("ks help lists commands; ks help routing / ks ledger --help print the guides; unknown → error",
               "ks help <verb>" in r.stdout and "VERBS" in r.stdout and "EXAMPLES" in r.stdout and "--plain" in r.stdout and "ks routing list" in r2.stdout and "Selection order at spawn" in r2.stdout
               and "ks ledger digest" in r3.stdout and r4.returncode != 0, r.stdout[-200:] + r2.stdout[:200])
-        for c in ("self", "operator", "project", "routing", "hil", "layers", "ledger", "harness", "doctor", "dev"):
+        for c in ("self", "operator", "project", "routing", "hil", "layers", "ledger", "module", "harness", "doctor", "dev"):
             rr = run([PY, ks, "help", c], cwd=cp3, env=kenv)
             if rr.returncode != 0 or f"ks {c}" not in rr.stdout:
                 check(f"ks help {c}", False, rr.stdout + rr.stderr)
@@ -1686,6 +1690,10 @@ def main():
 
     out, _ = layout_suite.communicate(timeout=300)
     check("layout and migration suite (tests/test_layout.py)", layout_suite.returncode == 0 and "ALL PASSED" in out, out[-1500:])
+
+    for n, p in others.items():
+        out, _ = p.communicate(timeout=300)
+        check(f"tests/{n}", p.returncode == 0 and "ALL PASSED" in out, out[-1500:])
 
     # 6 — committed plugin copy is current
     r = run([PY, os.path.join(REPO, "tools", "build_plugin.py"), "--check"])

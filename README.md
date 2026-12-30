@@ -72,7 +72,8 @@ In essence, KeelStone provides a "RAID log" that **articulates the relationship 
 | Install the framework and arm a first project | `docs/getting-started.md` (10 steps, both harnesses) |
 | Run everyday operations: switch routing, update, archive, second session, upgrade | `docs/operations.md` |
 | Every `ks` command | `docs/ks.md` |
-| Understand a design decision | `docs/decisions/` (ADRs 0001–0009) |
+| Add an archetype or a third-party tool to a project, or write a module | `docs/modules.md` |
+| Understand a design decision | `docs/decisions/` (ADRs 0001–0019) |
 
 The rest of this file is for maintainers of the framework repository.
 
@@ -106,13 +107,14 @@ TKSfw/
 │   ├── build_plugin.py              plugin-src + template → plugins/ + dist/*.zip (+ --check for drift)
 │   ├── new_project.py               create / update a project from template/
 │   └── release.sh                   bump VERSION, test, build, commit, tag
-├── tests/run_tests.py               skill suites, plugin build, hook runs, ks
+├── tests/                           run_tests.py runs everything: skill suites, build, hooks, ks, layout, settings, modules
 ├── docs/
 │   ├── distribution.md              how to build, release and install (git, ZIP, archive, manual)
 │   ├── model-routing.md             tiers, roles, routing tables, mid-session switching
 │   ├── mcp-tools.md                 the tksfw-tools plugin (MCP servers, secrets, prerequisites)
 │   ├── user-level.md                install once per user, arm/disarm per project, off switches
 │   ├── ks.md                        the `ks` command line (all operations in one place)
+│   ├── modules.md                   project modules: use them, write one
 │   └── decisions/                   ADRs (0001 repository layout)
 ├── dist/                            build output (git-ignored)
 ├── CHANGELOG.md

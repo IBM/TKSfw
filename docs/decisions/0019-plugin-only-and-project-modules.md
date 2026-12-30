@@ -1,6 +1,6 @@
 # ADR 0019 — One install mode, and modules that plug into a project
 
-Date: 2026-12-29 · Status: accepted · Target: 5.0.0 (one mode, fixes) and 5.1.0 (modules) · Supersedes in part ADR 0001, 0002, 0004, 0005, 0009 and 0018 (everything they say about full mode)
+Date: 2026-12-29 · Status: accepted · Versions 5.0.0 (one mode, fixes) and 5.1.0 (modules) · Supersedes in part ADR 0001, 0002, 0004, 0005, 0009 and 0018 (what they say about full mode)
 
 ## Context
 TKSfw for SDLC, and the third-party tools it recommends, must be installable, removable, enabled and
@@ -42,9 +42,9 @@ In addition, `tksfw-tools` ignores the arming switch: it creates `.playwright/` 
 ### C. Modules (5.1.0)
 | Choice | Rationale |
 |---|---|
-| A **module** is one folder, `.tksfw/modules/<id>/`, with a declaration of what it brings (Annex B). Core reads it and never names a specific module | Core stays generic. The folder already survives `ks project update` |
+| A **module** is one folder, `.tksfw/modules/<id>/`, with a declaration of what it brings (`docs/modules.md`). Core reads it and never names a specific module | Core stays generic. The folder already survives `ks project update` |
 | That folder is the only record of the module's version, state and files | One source of truth; nothing to keep in step with the manifest |
-| Two kinds: `module` (may bring an archetype, agents, artifacts, gates) and `tool` (registers a third-party tool: its agents, files and settings) | TKSfw for SDLC is a module. OpenSpec, Semgrep and the others are tools: support capabilities, not layers |
+| Two kinds: `module` (may bring an archetype, agents, files and settings) and `tool` (registers a third-party tool: the same, without an archetype) | TKSfw for SDLC is a module. OpenSpec, Semgrep and the others are tools: support capabilities, not layers |
 | A module ships inside an ordinary harness plugin; its skills stay in that plugin | Installing the plugin changes no project |
 | Verbs: `ks module add`, `update`, `enable`, `disable`, `remove`, `list`. All that change something refuse while sessions are active | Same safety rule as `ks project update` |
 | Core records every file and setting a module adds. `remove` undoes only those, and keeps and reports anything edited since | Removal without side effects; deliverables and ledgers are never touched |
@@ -54,8 +54,11 @@ In addition, `tksfw-tools` ignores the arming switch: it creates `.playwright/` 
 | Agents of other plugins are allowed when an enabled module or tool lists them **by exact name with a tier**. Everything else stays refused | Explicit, routed to a chosen model, and removed with the tool. `on_unknown_role = "inherit"` admits any unknown agent; allowing all plugin agents trusts whatever is installed |
 | Listed agents still count towards the parallel limit and cannot start other agents | One delegation policy for all agents |
 | Modules only recommend tools. Nothing is installed automatically or declared as a plugin dependency, and third-party tools are linked, not bundled | Claude Code installs and enables dependencies by itself; licences differ |
-| Modules bring no hooks. Gates are data that Core's existing hooks check | Removes most of the interference risk. The gate format gets its own ADR, written with the first SDLC gate |
-| Harness differences live in one adapter per harness (settings files, agent format, plugin switch) | Copilot, OpenCode and Pi become new adapters, not new branches in every script |
+| Of the shared settings, a module may only add restrictions: deny and ask rules. The list says what is allowed, not what is forbidden | Other settings can run commands or loosen permissions, and project settings reach the whole team |
+| `module.toml` and `state.json` travel with the repository, so paths and settings in them are checked again at every use | A doctored repository must not make `ks` write or delete outside the project |
+| Modules bring no hooks. Gates are data that Core's existing hooks check | Removes most of the interference risk. The gate and artifact formats get their own ADR, written with the first SDLC gate; until then `[gates]` and `[artifacts]` are refused |
+| A module whose plugin is not installed is reported and its agents are refused. The harness's plugin registry decides, not the plugin's files | Claude Code keeps the files of an uninstalled plugin in its cache |
+| The settings file, agent folder and plugin registry of each harness live in one adapter (`adapters.py`) | A first step for Copilot, OpenCode and Pi. Hook payloads and the format of agent files still differ in the scripts that handle them |
 
 ### Alternatives rejected
 | Topic | Rejected | Why |
@@ -72,14 +75,15 @@ In addition, `tksfw-tools` ignores the arming switch: it creates `.playwright/` 
 - **Everyone who runs the method needs the plugin**, including customer teams, CI and offline machines; offline machines install it from the release ZIP. Without it, `AGENTS.md` still loads and tells the model to report the missing session-start block.
 - **A project can no longer freeze its tooling version.** The version check at session start remains the only guard.
 - **Codex depends entirely on plugin hooks.** Checked on 2026-12-30 with codex-cli 0.154.0: the command line runs them once trusted and skips them until then, so the `/hooks` step is essential.
+- A module's skills stay visible wherever its plugin is enabled. Only the harness can hide them, so the guides recommend enabling the plugin per project.
 - `ks harness retrust` stays: Codex still asks to trust the plugin's hooks after an update.
 - Tests that use a full-mode project as their fixture (routing, agent rendering) move to a plugin fixture; only the tests of full mode itself are deleted.
 - **Known limits, not solved here:** `AGENTS.md` still loads in a disabled project. Core records an approval but cannot prove who gave it; a gate that needs proof relies on something external, such as pull request rules.
 
 ## Order of work
 1. Confirm plugin hooks in the Codex command line — done.
-2. 5.0.0: remove full mode (Annex A), then the fixes in part B, with coexistence tests beside other plugins.
-3. 5.1.0: module contract and `ks module`, proven with an empty test module.
+2. 5.0.0: remove full mode (Annex A), then the fixes in part B, with coexistence tests beside other plugins — done.
+3. 5.1.0: module contract and `ks module`, proven with a test module — done.
 4. TKSfw for SDLC as a thin module: archetype, tailoring and one gate.
 5. OpenSpec, then the other tools one at a time. New harnesses after that.
 
@@ -116,34 +120,3 @@ About 130 lines in code and guides at commit 3699bb0, plus tests.
 | `tests/run_tests.py`, `tests/test_layout.py` | Move shared fixtures to the plugin; delete the full-mode, yield and no-manifest cases |
 
 A project's own skills in `.agents/skills/` are not affected: Codex keeps reading them. For Claude Code, they must be placed in `.claude/skills/` by hand, as in plugin-mode projects today.
-
-## Annex B — Sketch of a module declaration
-Illustrative; the names are not final.
-
-```toml
-# .tksfw/modules/sdlc/module.toml — written by `ks module add`, never edited by hand
-id        = "sdlc"
-kind      = "module"                 # module | tool
-version   = "0.1.0"
-core      = ">=5.1,<6"               # compatible Core versions
-archetype = "ARCHETYPE.md"           # at most one per project
-
-[agents]                             # copied to .agents/agents/, normal naming rules
-files = ["agents/security-reviewer.toml"]
-
-[recommends]                         # shown to the user, never installed
-tools = ["openspec", "semgrep"]
-```
-
-```toml
-# .tksfw/modules/semgrep/module.toml
-id      = "semgrep"
-kind    = "tool"
-version = "0.1.0"
-core    = ">=5.1,<6"
-
-[foreign_agents]                     # exact name = tier
-"semgrep-plugin:semgrep-scanner" = "research"
-```
-
-`state.json` in the same folder records whether the module is enabled and which files and settings it added, with their hashes.

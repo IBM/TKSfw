@@ -49,15 +49,17 @@ directories. Project resolution: `TKSFW_PROJECT_ROOT` → nearest ancestor of cw
 | `ks ledger export all \| <kind>[,<kind>…] [--out FILE] [--archive] [--session TOKEN] [--csv DIR]` | formatted Excel workbook (Summary + one sheet per kind: shards merged, header frozen, autofilter, wrapped memos, real datetimes; `--archive` adds archived entries, `--session` one session's shards, `--csv` writes CSV files instead). Default `.tksfw/workarea/exports/ledgers-<stamp>.xlsx` | `export_ledgers.py` + `xlsx_lite.py` (std lib) |
 | `ks ledger archive-plan [--dry-run]` | move fully COMPLETED, superseded plan blocks to `archive/tasks.md`; migrates legacy `tasks-archive.md` | `archive_ledger.py plan` |
 | `ks ledger archive <ledger|all> --before YYYY-MM-DD [--dry-run]` | move closed history to `archive/<ledger>.yaml` (see eligibility) | `archive_ledger.py` |
+| `ks module list [--json]` | the project's modules: state, archetype, agents, allowed foreign agents, problems (`docs/modules.md`) | `modules.py` |
+| `ks module add <plugin, folder or id>` / `update <id> [folder]` / `enable <id>` / `disable <id>` / `remove <id>` | what a plugin brings to this project, with an undo; edited files are kept and listed; refuses while sessions are active (`--force`) | `modules.py` |
 | `ks harness render [--check] [--routing T]` | re-render the agent mirrors in `.codex/agents/` and `.claude/agents/` after a routing change by hand; `--check` only reports | `agentlib.py` |
 | `ks harness retrust [--ack]` | compare hook-file hashes with the last acknowledgement; exit 1 and instructions when Codex `/hooks` re-trust is needed; `--ack` records | `~/.config/tksfw/trust.json` |
-| `ks help [<command>]` | the command list, or the full guide of one command (`self`, `operator`, `project`, `routing`, `hil`, `layers`, `ledger`, `harness`, `doctor`, `dev`); `ks <command> --help` is the same | — |
+| `ks help [<command>]` | the command list, or the full guide of one command (`self`, `operator`, `project`, `routing`, `hil`, `layers`, `ledger`, `module`, `harness`, `doctor`, `dev`); `ks <command> --help` is the same | — |
 | `ks doctor` | runtime, home, operator, harness settings, outdated bootstrap stanzas, project state, layout (WARN: still in `.agents/`; FAIL: leftovers there next to `.tksfw/`), cloud-sync warning, routing, sessions, trust; exit 1 on FAIL | — |
 | `ks dev build` / `test` / `release <v>` | repository checkout only | `build_plugin.py`, `tests/run_tests.py`, `release.sh` |
 
 ## Effects and safety
 
-Every mutating verb ends with an effect line: **next spawn** (`routing use`), **next prompt** (`operator set`, `project enable`, `layers pin`), **next session** (`project update`, `harness render` — restart, Codex `/hooks` re-trust, then `ks harness retrust --ack`), **files** (`ledger archive*`, `project disable`). `routing use` refuses while subagents are running and `project update` while sessions are active (`--force` overrides). The UserPromptSubmit hook tells the model what changed at its next prompt, so `ks` can be used while a session is open (`docs/operations.md`).
+Every mutating verb ends with an effect line: **next spawn** (`routing use`), **next prompt** (`operator set`, `project enable`, `layers pin`), **next session** (`module …`, `project update`, `harness render` — restart, Codex `/hooks` re-trust, then `ks harness retrust --ack`), **files** (`ledger archive*`, `project disable`). `routing use` refuses while subagents are running and `project update` while sessions are active (`--force` overrides). The UserPromptSubmit hook tells the model what changed at its next prompt, so `ks` can be used while a session is open (`docs/operations.md`).
 
 ## Ledger archives
 

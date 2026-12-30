@@ -11,7 +11,8 @@ At every spawn the hook
      ($TKSFW_ROUTING → `selected = "<table>"` in config.toml (`ks routing use`) → Codex
      `model_provider` in $CODEX_HOME/config.toml → Claude Code $ANTHROPIC_BASE_URL prefix match →
      [routing.default] → DENY),
-  3. resolves the agent's role (full name in [roles], else the -<role> suffix) → tier → model,
+  3. resolves the agent's role (full name in [roles], else the -<role> suffix) → tier → model; an agent of
+     another plugin only when an enabled project module lists it by name with a tier (modules.py),
   4. returns `permissionDecision: "allow"` + `updatedInput` = the original arguments plus
         Codex:        model, reasoning_effort
         Claude Code:  model                (effort is rendered into .claude/agents/*.md by
@@ -213,11 +214,18 @@ def resolve(table, name, harness, payload=None, check_agent=True):
                                         f"(selection={how}, key={key!r}); available: {avail}. "
                                         f"Set TKSFW_ROUTING=<key> or add the table to .tksfw/config.toml.")}
     role, tier, base = resolve_role(table, name)
+    import modules                                       # 5.1.0: agents that a project module brings or allows
+    mod = modules.route(name) or (modules.route(base) if base != name else None)
+    if mod and mod.get("reason"):
+        return {"ok": False, "module": mod["module"], "routing": key, "reason": f"TKSfw routing: agent {name!r} is refused: {mod['reason']}."}
+    if mod:
+        role, tier, base, check_agent = f"listed by module {mod['module']}", mod["tier"], name, False
     if tier is None:
         return {"ok": False, "unknown_role": True, "routing": key,
                 "reason": (f"TKSfw routing: agent {name!r} has no role in [roles] of .tksfw/config.toml "
                            f"(known roles: {sorted((table.get('roles') or {}).keys())}). Name agents "
-                           f"<family>-<role> per AGENTS.md § Agent Naming, or add the role.")}
+                           f"<family>-<role> per AGENTS.md § Agent Naming, or add the role. An agent of another plugin is "
+                           f"allowed only when an enabled module lists it (`ks module list`).")}
     entry = tab.get(tier)
     if not isinstance(entry, dict) or not entry.get("model"):
         return {"ok": False, "reason": f"TKSfw routing: [routing.{key}] has no model for tier {tier!r}."}

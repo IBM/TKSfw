@@ -30,10 +30,11 @@ import importlib.util
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hooklib as H  # noqa: E402
 import route_model as RM  # noqa: E402
+import adapters  # noqa: E402
 
 SRC_DIR = H.AGENTS_SRC
-CODEX_DIR = os.path.join(H.PROJECT_ROOT, ".codex", "agents")
-CLAUDE_DIR = os.path.join(H.PROJECT_ROOT, ".claude", "agents")
+CODEX_DIR = os.path.join(H.PROJECT_ROOT, *adapters.Codex.agents_dir.split("/"))
+CLAUDE_DIR = os.path.join(H.PROJECT_ROOT, *adapters.Claude.agents_dir.split("/"))
 TOML_MARKER = "# tksfw:mirror source={src} sha256={sha} — generated from .agents/agents/ by the TKSfw hooks; edit the SOURCE, not this file"
 MD_MARKER = "<!-- tksfw:mirror source={src} sha256={sha} — generated from .agents/agents/ by the TKSfw hooks; edit the SOURCE, not this file -->"
 MARKER_TAG = "tksfw:mirror "

@@ -63,6 +63,9 @@ Before 3.0.0 the only IBM table was `[routing.ibm]`, selected because its key eq
 Both also receive `additionalContext` naming the model, so the orchestrator records `Model:` in the
 Handoff/Event ledgers from fact; every decision is appended to `.hook-state/routing.jsonl`.
 
+Agents of other plugins are refused unless an enabled project module lists them by exact name with a tier
+(`docs/modules.md`).
+
 Refusals: unknown role (`on_unknown_role = "deny"`, or `"inherit"` to let the child inherit the
 parent's model), no routing table for the provider, unparsable `config.toml`.
 

@@ -11,6 +11,7 @@
     ks ledger check | find <id> [--refs] [--json] | digest [--task T] [--agent A] [--json]
               | export all|<kinds> [--out F] [--archive] [--csv DIR]
               | archive-plan [--dry-run] | archive <ledger|all> --before YYYY-MM-DD [--dry-run]
+    ks module list | add <plugin, folder or id> | update <id> [folder] | enable <id> | disable <id> | remove <id>
     ks harness render [--check] | retrust [--ack]
     ks doctor                                     installation integrity (user-level + project)
     ks dev build | test | release <version>       repository checkout only
@@ -411,6 +412,7 @@ EFFECT = {
     "spawn": "takes effect at the next subagent spawn (no restart); the model is told at its next prompt",
     "prompt": "takes effect immediately; the model is told at its next prompt",
     "session": "takes effect at the next session: restart the harness; Codex → /hooks re-trust, then `ks harness retrust --ack`",
+    "module": "takes effect at the next session: restart the harness",
     "files": "files changed now; the session sees them at its next prompt, STATE.md at its next turn end",
     "decision": "applies to the next decision entry (no restart); the model is told at its next prompt; STATE.md re-marks pending decisions at its next turn end",
 }
@@ -711,8 +713,9 @@ def cmd_status(home, rest):
     armed = m.get("enabled", True) is not False
     pv, iv = m.get("version", "?"), home.version
     sess, n_ended, me, how = sessions_data(proj, home)
+    mods = modules_data(home, proj)
     if "--json" in rest:
-        print(json.dumps({"project": proj.root, "name": project_name(proj, L), "version": pv, "installed": iv, "home": home.kind,
+        print(json.dumps({"modules": mods, "project": proj.root, "name": project_name(proj, L), "version": pv, "installed": iv, "home": home.kind,
                           "armed": armed,
                           "drift": {k: len(d.get(k, [])) for k in ("outdated", "edited", "missing", "unchanged")} if d else None,
                           "layers": [{"layer": e["layer"], "path": e["path"], "status": e["journal_status"]} for e in L],
@@ -741,6 +744,8 @@ def cmd_status(home, rest):
               else (None, ui.dim(st)))
     if not L:
         ui.kv("", ui.dim(f"no project layers — KS_PROJECT.md / KS_SPEC.md at the root, or ") + ui.cmd("ks layers pin"))
+    for m_ in mods:
+        ui.kv("module", ui.ident(m_["id"]) + f" {m_['version']}", ("fail", m_["problem"]) if m_["problem"] else ("on", "enabled") if m_["enabled"] else (None, ui.dim("disabled")))
     ui.flush()
     ui.blank()
     print_sessions(proj, home)
@@ -994,7 +999,8 @@ def cmd_reset(home, args):
     for d in worktrees:
         add("worktrees", d)
     agents_dir = os.path.join(root, ".agents", "agents")
-    agent_files = [] if keep_agents else [p for p in glob.glob(os.path.join(agents_dir, "*.toml"))]
+    of_modules = {a for m_ in modules_data(home, proj) for a in m_["agents"]}         # a module's agents leave with the module
+    agent_files = [] if keep_agents else [p for p in glob.glob(os.path.join(agents_dir, "*.toml")) if os.path.splitext(os.path.basename(p))[0] not in of_modules]
     for p in agent_files:
         add("agent definitions", p)
     for p in agent_files:
@@ -1560,6 +1566,61 @@ def hook_hashes(hooks_dir):
     return out
 
 
+def modules_data(home, proj):
+    r = run([PY, os.path.join(proj.hooks, "modules.py"), "list", "--json", "--core", home.version], cwd=proj.root, env=proj.env(), capture=True)
+    try:
+        return json.loads(r.stdout)
+    except Exception:
+        return []
+
+
+def cmd_module(home, args):
+    """ks module list [--json] | add <plugin, folder or id> | update <id> [folder] [--allow-downgrade] | enable <id> | disable <id> | remove <id>   [--force]"""
+    sub = args[0] if args else "list"
+    proj = Project(home)
+    if sub not in ("list", "add", "update", "enable", "disable", "remove"):
+        die("usage: " + cmd_module.__doc__)
+    if sub == "list":
+        rows = modules_data(home, proj)
+        if "--json" in args:
+            print(json.dumps(rows, indent=2))
+            return
+        ui.header("module list", project_name(proj), proj.root)
+        if not rows:
+            ui.hint("no modules in this project " + ui.dim("— ") + ui.cmd("ks module add <plugin or folder>"))
+        for m in rows:
+            ui.section(m["id"], ui.bold(str(m["version"])) + ui.dim(f" {ui.sym('dot')} {m['kind']}") + (ui.dim(f" {ui.sym('dot')} {m['title']}") if m["title"] else ""))
+            ui.kv("state", "enabled" if m["enabled"] else "disabled", ("fail", m["problem"]) if m["problem"] else ("on", "ON") if m["enabled"] else ("warn", "OFF"))
+            if m["archetype"]:
+                ui.kv("archetype", "yes")
+            if m["agents"]:
+                ui.kv("agents", ", ".join(m["agents"]))
+            if m["foreign_agents"]:
+                ui.kv("allows", ", ".join(f"{a} ({t})" for a, t in m["foreign_agents"].items()))
+            if m["edited"]:
+                ui.kv("edited", ", ".join(m["edited"]), ("warn", "kept by update and remove"))
+            ui.flush()
+        return
+    refuse_if_busy(proj, "module " + " ".join(a for a in args if a != "--force"), args, sessions=True)
+    # a path is relative to where the operator stands, not to the project root
+    rest = [os.path.abspath(a) if i and sub in ("add", "update") and not a.startswith("--") and (os.sep in a or a in (".", "..")) else a
+            for i, a in enumerate(args) if a != "--force"]
+    r = run([PY, os.path.join(proj.hooks, "modules.py"), *rest, "--json", "--core", home.version], cwd=proj.root, env=proj.env(), capture=True)
+    if r.returncode:
+        die(f"module {sub}: " + (r.stderr.strip() or r.stdout.strip()))
+    rep = json.loads(r.stdout)
+    done = {"add": "added", "update": "updated", "enable": "enabled", "disable": "disabled", "remove": "removed"}[sub]
+    print(ui.mark("ok") + f" {done} " + ui.ident(rep["id"]) + f" {rep['version']}" + (ui.dim(f" (was {rep['previous']})") if rep.get("previous") else ""))
+    for x in rep["changed"]:
+        print("  " + ui.dim("changed ") + " " + x)
+    for x in rep["kept"]:
+        ui.finding("warn", f"kept: {x}", "edited here, not touched")
+    for x in rep["notes"]:
+        ui.hint(x, indent=2)
+    ui.hint("recorded in .tksfw/.tksfw.json " + ui.dim("— the first session logs it in changes.yaml (Layer CORE)"))
+    effect("module")
+
+
 def cmd_harness(home, args):
     sub = args[0] if args else "retrust"
     proj = Project(home, required=(sub == "render"))
@@ -1767,6 +1828,10 @@ def cmd_doctor(home, args):
                         fail(f"{sf}: disableAllHooks = true")
                 except Exception:
                     warn(f"{sf} unreadable")
+        for m_ in modules_data(home, proj):
+            (fail if m_["problem"] else ok)(f"module {m_['id']} {m_['version']}: " + (m_["problem"] or ("enabled" if m_["enabled"] else "disabled")))
+            if m_["edited"]:
+                warn(f"module {m_['id']}: edited here, kept by update and remove: " + ", ".join(m_["edited"]))
         rc = run([PY, os.path.join(proj.hooks, "route_model.py"), "--check"], cwd=proj.root, env=proj.env(), capture=True)
         (ok if rc.returncode == 0 else fail)("routing: " + rc.stdout.strip().splitlines()[0] if rc.stdout.strip() else "routing: no output")
         sess = active_sessions(proj)
@@ -1967,6 +2032,24 @@ ks-start skill ($ks-start in Codex, /tksfw:ks-start in Claude Code); re-read aft
 Shards: each session writes <ledger>.<token>.yaml; other sessions' shards and unsuffixed legacy files are
 read-only. IDs are minted by the yaml-log-entry skill; the hooks validate every write.
 """,
+    "module": """ks module — what a plugin brings to ONE project (archetype, agents, settings), with an undo
+
+  ks module list [--json]           modules of this project: state, archetype, agents, allowed foreign agents.
+  ks module add <plugin | folder | id>
+                                    copy the module's declaration and files into the project and enable it.
+                                    Install the plugin first; the plugin alone changes no project.
+  ks module update <id> [folder] [--allow-downgrade]
+                                    take the version of the installed plugin; files you edited are kept.
+  ks module disable <id>            its archetype, settings and agents stop applying; its files stay.
+  ks module enable <id>             the opposite.
+  ks module remove <id>             delete what the module added, except what you edited. Ledgers and
+                                    deliverables are never touched.
+
+Every verb that changes something refuses while sessions are active (--force) and is recorded in
+.tksfw/.tksfw.json (`installs`). All of it lives in .tksfw/modules/<id>/: module.toml (what the module declares)
+and state.json (what it added here). One archetype per project. An agent of another plugin can be spawned only
+when an enabled module lists it by exact name with a tier.
+""",
     "harness": """ks harness — the harness-facing files (Codex, Claude Code)
 
   ks harness render [--check]       re-render the agent mirrors (.codex/agents/, .claude/agents/) from
@@ -1991,7 +2074,7 @@ cloud-synced folder warning. Exit 0; FAIL lines name the step that fixes them.
   ks dev release <version>          bump VERSION, build, test, commit, tag (tools/release.sh)
 """,
     "help": """ks help [<command>]               this list, or the full guide for one command (self, operator, project,
-                                    routing, hil, layers, ledger, harness, doctor, dev)
+                                    routing, hil, layers, ledger, module, harness, doctor, dev)
 """,
 }
 
@@ -2004,6 +2087,7 @@ VERBS = [
     ("hil", "show · set", "human-in-the-loop threshold"),
     ("layers", "resolve · pin · journal · section", "ARCHETYPE and SPEC files"),
     ("ledger", "check · find <id> · digest · export · archive-plan · archive", ""),
+    ("module", "list · add · update · enable · disable · remove", "what a plugin brings to one project"),
     ("harness", "render · retrust", "Codex / Claude Code integration"),
     ("doctor", "installation integrity, user level and project", ""),
     ("dev", "build · test · release <version>", "repository checkout only"),
@@ -2069,7 +2153,7 @@ def cmd_help(home, args):
 
 
 COMMANDS = {"self": cmd_self, "operator": cmd_operator, "project": cmd_project, "routing": cmd_routing, "hil": cmd_hil, "help": cmd_help,
-            "layers": cmd_layers, "ledger": cmd_ledger, "harness": cmd_harness, "doctor": cmd_doctor, "dev": cmd_dev}
+            "layers": cmd_layers, "ledger": cmd_ledger, "module": cmd_module, "harness": cmd_harness, "doctor": cmd_doctor, "dev": cmd_dev}
 
 
 def main():

@@ -6,7 +6,7 @@ _ks_complete() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   if [ "$COMP_CWORD" -eq 1 ]; then
-    words="self operator project routing hil layers ledger harness doctor dev help version"
+    words="self operator project routing hil layers ledger module harness doctor dev help version"
   else
     case "${COMP_WORDS[1]}" in
       self)     words="install version home" ;;
@@ -16,6 +16,7 @@ _ks_complete() {
       hil)      words="show set --impact --reversibility --logic --mode" ;;
       layers)   words="resolve pin journal section --archetype --spec --json --clear" ;;
       ledger)   words="check find digest export archive-plan archive --refs --json --prefix --task --agent --before --dry-run --out --archive --session --csv changes lessons events handoffs decisions deliverables tasks all" ;;
+      module)   words="list add update enable disable remove --json --allow-downgrade --force" ;;
       harness)  words="render retrust --check --ack" ;;
       dev)      words="build test release" ;;
       *)        words="" ;;
