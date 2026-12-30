@@ -33,6 +33,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hooklib as H  # noqa: E402
@@ -50,7 +51,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
 TOP_KEYS = {"id", "kind", "version", "core", "title", "description", "archetype", "agents", "foreign_agents", "files", "settings", "recommends"}
 RESERVED = {"gates", "artifacts"}                          # planned; refused until their format exists
-OWNED_ELSEWHERE = (".tksfw/", ".agents/agents/", ".codex/", ".claude/", ".git/")
+INSTRUCTION_FILES = {"agents.md", "agents.override.md", "claude.md", "claude.local.md"}       # loaded from any folder
 
 
 def setting_allowed(rel, path, value):
@@ -78,6 +79,24 @@ def safe_rel(rel):
         return False
     parent = os.path.realpath(os.path.dirname(os.path.join(H.PROJECT_ROOT, rel)))
     return (parent + os.sep).startswith(os.path.realpath(H.PROJECT_ROOT) + os.sep)
+
+
+def file_allowed(target):
+    """[files] brings documents and templates. Refused: anything with a hidden folder or file in its path (.git,
+    .claude, .codex, .mcp.json, .github, .envrc … — tools read or run those by themselves), instruction files in
+    any folder, and the project's own layers. Names are compared without case, as macOS and Windows do, and the
+    path is checked again after following links that are already in the project."""
+    if not safe_rel(target):
+        return False
+    base = os.path.realpath(H.PROJECT_ROOT)
+    parent = os.path.realpath(os.path.dirname(os.path.join(H.PROJECT_ROOT, target)))
+    resolved = os.path.normpath(os.path.join(os.path.relpath(parent, base), os.path.basename(target))).replace(os.sep, "/")
+    own = {n.casefold() for n in (*H.ROOT_INSTRUCTION_FILES, *H.LAYER_CONVENTION.values())}
+    for rel in (target, resolved):
+        parts = unicodedata.normalize("NFKC", rel).casefold().split("/")
+        if any(p.startswith(".") or p != p.strip() or not p.isprintable() for p in parts) or parts[-1] in INSTRUCTION_FILES or "/".join(parts) in own:
+            return False
+    return True
 
 
 class Refused(SystemExit):
@@ -281,11 +300,9 @@ def declaration(folder, core):
             refuse(f"agents: {f!r} must be a .toml file with a name of its own")
         files[rel] = read(p)
     for target, src in (d.get("files") or {}).items():
-        t = os.path.normpath(target).replace(os.sep, "/")
-        if os.path.isabs(target) or t.startswith("..") or t in H.ROOT_INSTRUCTION_FILES or t in H.LAYER_CONVENTION.values() \
-                or (t + "/").startswith(OWNED_ELSEWHERE) or t.startswith(OWNED_ELSEWHERE):
+        if not file_allowed(target):
             refuse(f"files: {target!r} is not a path a module may write")
-        files[t] = read(inside(folder, src, "files"))
+        files[target] = read(inside(folder, src, "files"))
     bad = [r for r in files if not safe_rel(r)]
     if bad:
         refuse(f"files: {bad[0]!r} leads outside the project")

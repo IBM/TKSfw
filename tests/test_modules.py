@@ -281,6 +281,15 @@ def main():
             write(text, bad, "module.toml")
             r = ks(p, "module", "add", bad)
             check(f"add refuses {what}", r.returncode != 0 and msg in r.stderr and "Traceback" not in r.stderr and tree(p) == snap, r.stdout + r.stderr)
+        os.symlink(".claude", os.path.join(p, "notes"))
+        snap = tree(p)
+        for target in (".Claude/settings.local.json", ".claude/settings.local.json", ".CODEX/x.toml", ".mcp.json", ".github/workflows/x.yml", ".git/hooks/pre-commit",
+                       ".envrc", ".vscode/tasks.json", "docs/.hidden/x.md", "sub/CLAUDE.md", "docs/agents.MD", "ks_spec.md", "claude.LOCAL.md", "notes/settings.local.json",
+                       "docs/../.mcp.json", "./x.md", "docs//x.md", "/tmp/x.md", "docs/x.md "):
+            write(base_decl + f'[files]\n"{target}" = "x.md"\n', bad, "module.toml")
+            r = ks(p, "module", "add", bad)
+            check(f"a module cannot write {target!r}", r.returncode != 0 and "not a path a module may write" in r.stderr and tree(p) == snap, r.stdout + r.stderr)
+        os.remove(os.path.join(p, "notes"))
         write("# Mine\n", p, "KS_PROJECT.md")
         snap = tree(p)
         r = ks(p, "module", "add", "sdlc")

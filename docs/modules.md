@@ -81,7 +81,7 @@ core    = ">=5.1,<6"
 | One archetype per project; `add` refuses a second one, `KS_PROJECT.md` included | Two would give conflicting rules |
 | Settings may only restrict: `permissions.deny` and `permissions.ask` rules for Claude Code, `"deny"` rules under `permissions.hardened.filesystem` for Codex | Anything else in those files can run commands, start servers or loosen permissions for everyone who opens the project |
 | No hooks | Two plugins' hooks cannot be ordered; Core's hooks do the checking |
-| No writing to `AGENTS.md`, `KS_*.md`, `.tksfw/`, `.git/`, or outside the project | They belong to Core, to the project or to nobody |
+| `[files]` is for documents and templates: no hidden file or folder (`.git`, `.claude`, `.mcp.json`, `.github` …), no `AGENTS.md` or `CLAUDE.md` in any folder, no `KS_*.md`, nothing outside the project | Tools read or run those files by themselves, or they belong to the project |
 | A setting that already has another value blocks `add` | A module never overrules the project |
 | `[gates]` and `[artifacts]` are refused for now | Their format is decided with the first module that needs them |
 
