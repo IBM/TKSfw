@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
 """Assemble the TKSfw plugins (one directory each, two manifests each) and package them.
 
-tksfw (method tooling — assembled from the template)
+tksfw (method tooling)
   VERSION                               version injected into both manifests
-  template/.agents/skills/<name>/       plugins/tksfw/skills/<name>/      (tests/ and caches dropped)
-  template/.agents/hooks/*.py           plugins/tksfw/hooks/*.py          (sync_harness.py dropped:
-                                                                           it only serves the in-project layout)
-  template/.agents/hooks/hooks.json     plugins/tksfw/hooks/hooks.json    commands rewritten from
-                                        `python3 .agents/hooks/X.py` to
-                                        `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/X.py"`
-  plugin-src/tksfw/**                    plugins/tksfw/**                  manifests, README, bootstrap/ stanzas,
-                                                                           plugin-only skills (tksfw-init), version injected
+  plugin-src/tksfw/**                    plugins/tksfw/**                  manifests, README, hooks/, skills/ (tests/ dropped),
+                                                                           config.defaults.toml, bootstrap/ stanzas
   tools/ks, tools/ks-completion.sh      plugins/tksfw/bin/                 the ks command line (self-locating)
   template/** + tools/new_project.py    plugins/tksfw/skills/tksfw-init/assets/{template,new_project.py,VERSION}
-                                                                           so a project can be instantiated from the
-                                                                           installed plugin (skill tests dropped)
+                                                                           what a project receives, and the installer
 
 tksfw-tools (MCP servers — copied verbatim from plugin-src/tksfw-tools, version injected)
   plugin-src/tksfw-tools/**              plugins/tksfw-tools/**            manifests, mcp/*.json, hooks/
@@ -25,7 +18,6 @@ Codex sets both PLUGIN_ROOT and (for compatibility) CLAUDE_PLUGIN_ROOT, so one f
 Packages written to dist/ (all reproducible from the repo):
   <plugin>-plugin-<v>.zip     each plugin directory alone (top-level folder `<plugin>/`)
   tksfw-<v>.zip               the framework bundle (unzips to tksfw/): both catalogs + plugins/* + docs, README, CHANGELOG, CREDITS, VERSION
-  tksfw-template-<v>.zip      the per-project method instance (template/) + tools/new_project.py
 A SHA256SUMS file accompanies the ZIPs (Claude Code `archive` sources can pin `sha256`).
 
 Usage:  python3 tools/build_plugin.py [--no-zip] [--check]
@@ -53,8 +45,7 @@ NAME = "tksfw"
 STATIC_PLUGINS = ("tksfw-tools",)          # copied verbatim from plugin-src/<name>, version injected
 IGNORE = shutil.ignore_patterns("__pycache__", ".DS_Store", "._*", ".mirror.json", "*.pyc")
 SKILL_DROP_DIRS = {"tests"}
-HOOK_DROP_FILES = {"sync_harness.py"}
-HOOK_CMD = re.compile(r"python3 \.agents/hooks/([A-Za-z0-9_]+\.py)")
+HOOK_SCRIPT = re.compile(r'/hooks/([A-Za-z0-9_]+\.py)"')
 
 
 def version():
@@ -65,49 +56,18 @@ def version():
     return v
 
 
-def copy_skills(out):
-    src = os.path.join(TEMPLATE, ".agents", "skills")
-    dst = os.path.join(out, "skills")
-    os.makedirs(dst)
-    names = []
-    for name in sorted(os.listdir(src)):
-        sdir = os.path.join(src, name)
-        if not os.path.isfile(os.path.join(sdir, "SKILL.md")):
-            continue
-        shutil.copytree(sdir, os.path.join(dst, name), ignore=IGNORE)
+def copy_method(out):
+    """plugin-src/tksfw/{skills,hooks,bootstrap,config.defaults.toml} → the plugin, skill tests dropped. Returns the skill names."""
+    for sub in ("skills", "hooks", "bootstrap"):
+        shutil.copytree(os.path.join(PLUGIN_SRC, sub), os.path.join(out, sub), ignore=IGNORE)
+    shutil.copy2(os.path.join(PLUGIN_SRC, "config.defaults.toml"), os.path.join(out, "config.defaults.toml"))
+    names = sorted(os.listdir(os.path.join(out, "skills")))
+    for name in names:
+        if not os.path.isfile(os.path.join(out, "skills", name, "SKILL.md")):
+            sys.exit(f"plugin-src/tksfw/skills/{name} has no SKILL.md")
         for d in SKILL_DROP_DIRS:
-            shutil.rmtree(os.path.join(dst, name, d), ignore_errors=True)
-        names.append(name)
+            shutil.rmtree(os.path.join(out, "skills", name, d), ignore_errors=True)
     return names
-
-
-def copy_hooks(out):
-    src = os.path.join(TEMPLATE, ".agents", "hooks")
-    dst = os.path.join(out, "hooks")
-    os.makedirs(dst)
-    for f in sorted(os.listdir(src)):
-        if f.endswith(".py") and f not in HOOK_DROP_FILES:
-            shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
-    with open(os.path.join(src, "hooks.json"), encoding="utf-8") as fh:
-        cfg = json.load(fh)
-    cfg["description"] = ("TKSfw plugin hooks — GENERATED by tools/build_plugin.py from "
-                          "template/.agents/hooks/hooks.json; edit the template, then rebuild. "
-                          "Scripts resolve the project root from $CLAUDE_PROJECT_DIR or by walking up "
-                          "from the current directory to AGENTS.md; runtime state stays in the project's "
-                          ".tksfw/workarea/.hook-state/, never in the plugin directory.")
-    rewritten = 0
-    for event, groups in cfg["hooks"].items():
-        for g in groups:
-            for h in g.get("hooks", []):
-                new, n = HOOK_CMD.subn(r'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/\1"', h["command"])
-                if n == 0:
-                    sys.exit(f"hooks.json: cannot rewrite command {h['command']!r} ({event})")
-                h["command"] = new
-                rewritten += n
-    with open(os.path.join(dst, "hooks.json"), "w", encoding="utf-8") as fh:
-        json.dump(cfg, fh, indent=2, ensure_ascii=False)
-        fh.write("\n")
-    return rewritten
 
 
 def write_manifests(out, ver, src=PLUGIN_SRC, name=NAME):
@@ -140,16 +100,8 @@ def build_static(name, out, ver):
         shutil.rmtree(out)
     shutil.copytree(src, out, ignore=IGNORE)
     write_manifests(out, ver, src=src, name=name)
-    hooks = os.path.join(out, "hooks", "hooks.json")
-    if os.path.isfile(hooks):
-        with open(hooks, encoding="utf-8") as fh:
-            cfg = json.load(fh)
-        for groups in cfg["hooks"].values():
-            for g in groups:
-                for h in g["hooks"]:
-                    m = re.search(r'/hooks/([A-Za-z0-9_]+\.py)"', h["command"])
-                    if not m or not os.path.isfile(os.path.join(out, "hooks", m.group(1))):
-                        sys.exit(f"{name}: hook command {h['command']!r} does not reference a bundled script")
+    if os.path.isfile(os.path.join(out, "hooks", "hooks.json")):
+        check_hook_scripts(out, name)
     for dirpath, _d, files in os.walk(os.path.join(out, "mcp")):
         for f in files:
             if f.endswith(".json"):
@@ -169,42 +121,41 @@ def copy_cli(out):
             os.chmod(dst, 0o755)
 
 
-def copy_plugin_extras(out, ver):
-    """Plugin-only content from plugin-src/tksfw: skills/ (e.g. tksfw-init), bootstrap/ stanzas.
-    tksfw-init gets the template + installer as assets so projects can be created from the plugin."""
-    for sub in ("skills", "bootstrap"):
-        src = os.path.join(PLUGIN_SRC, sub)
-        if os.path.isdir(src):
-            shutil.copytree(src, os.path.join(out, sub), ignore=IGNORE, dirs_exist_ok=True)
+def copy_installer(out, ver):
+    """tksfw-init gets the template + installer as assets, so projects are created from the plugin."""
     init_assets = os.path.join(out, "skills", "tksfw-init", "assets")
-    if os.path.isdir(os.path.join(out, "skills", "tksfw-init")):
-        os.makedirs(init_assets, exist_ok=True)
-        shutil.copytree(TEMPLATE, os.path.join(init_assets, "template"),
-                        ignore=shutil.ignore_patterns("__pycache__", ".DS_Store", "._*", ".hook-state", "STATE.md", "tests", ".mirror.json"))
-        shutil.copy2(os.path.join(REPO, "tools", "new_project.py"), os.path.join(init_assets, "new_project.py"))
-        with open(os.path.join(init_assets, "VERSION"), "w", encoding="utf-8") as fh:
-            fh.write(ver + "\n")
+    os.makedirs(init_assets, exist_ok=True)
+    shutil.copytree(TEMPLATE, os.path.join(init_assets, "template"),
+                    ignore=shutil.ignore_patterns("__pycache__", ".DS_Store", "._*", ".hook-state", "STATE.md"))
+    shutil.copy2(os.path.join(REPO, "tools", "new_project.py"), os.path.join(init_assets, "new_project.py"))
+    with open(os.path.join(init_assets, "VERSION"), "w", encoding="utf-8") as fh:
+        fh.write(ver + "\n")
+
+
+def check_hook_scripts(out, name):
+    """Every hook command references a script that ships in the bundle. Returns the number of commands."""
+    n = 0
+    with open(os.path.join(out, "hooks", "hooks.json"), encoding="utf-8") as fh:
+        cfg = json.load(fh)
+    for groups in cfg["hooks"].values():
+        for g in groups:
+            for h in g["hooks"]:
+                m = HOOK_SCRIPT.search(h["command"])
+                if not m or not os.path.isfile(os.path.join(out, "hooks", m.group(1))):
+                    sys.exit(f"{name}: hook command {h['command']!r} does not reference a bundled script")
+                n += 1
+    return n
 
 
 def build(out, ver):
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(out)
-    skills = copy_skills(out)
-    n = copy_hooks(out)
-    copy_plugin_extras(out, ver)
+    skills = copy_method(out)
+    copy_installer(out, ver)
     copy_cli(out)
     write_manifests(out, ver)
-    # sanity: every hook script referenced exists in the bundle
-    with open(os.path.join(out, "hooks", "hooks.json"), encoding="utf-8") as fh:
-        cfg = json.load(fh)
-    for groups in cfg["hooks"].values():
-        for g in groups:
-            for h in g["hooks"]:
-                script = re.search(r'/hooks/([A-Za-z0-9_]+\.py)"', h["command"]).group(1)
-                if not os.path.isfile(os.path.join(out, "hooks", script)):
-                    sys.exit(f"bundle is missing hook script {script}")
-    return skills, n
+    return skills, check_hook_scripts(out, NAME)
 
 
 def sha256(path):
@@ -248,11 +199,6 @@ def package(ver):
             + [(os.path.join(REPO, "docs"), f"{NAME}/docs")]
             + [(os.path.join(REPO, f), NAME) for f in ("README.md", "CHANGELOG.md", "CREDITS.md", "VERSION") if os.path.isfile(os.path.join(REPO, f))])
     made.append(p)
-    p = os.path.join(DIST, f"{NAME}-template-{ver}.zip")
-    zip_dir(p, [(TEMPLATE, f"{NAME}-template/template"),
-                (os.path.join(REPO, "tools", "new_project.py"), f"{NAME}-template/tools"),
-                (os.path.join(REPO, "VERSION"), f"{NAME}-template")])
-    made.append(p)
     with open(os.path.join(DIST, "SHA256SUMS"), "w", encoding="utf-8") as fh:
         for m in made:
             fh.write(f"{sha256(m)}  {os.path.basename(m)}\n")
@@ -287,7 +233,7 @@ def main():
         print("plugins/ up to date" if not stale else f"STALE: {', '.join('plugins/' + x for x in stale)} — run tools/build_plugin.py")
         sys.exit(1 if stale else 0)
     skills, n = build(PLUGIN_OUT, ver)
-    print(f"built {os.path.relpath(PLUGIN_OUT, REPO)}  v{ver}  skills={skills}  hook commands rewritten={n}")
+    print(f"built {os.path.relpath(PLUGIN_OUT, REPO)}  v{ver}  skills={skills}  hook commands={n}")
     for sn in STATIC_PLUGINS:
         build_static(sn, os.path.join(PLUGINS_OUT, sn), ver)
         print(f"built plugins/{sn}  v{ver}")

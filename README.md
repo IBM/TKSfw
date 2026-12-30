@@ -86,28 +86,27 @@ reminders) and the Group-A skills.
 ```
 TKSfw/
 ├── VERSION                          single source of the framework version (semver)
-├── template/                        the per-project method INSTANCE (what new_project.py copies)
+├── template/                        what a project receives (new_project.py copies it)
 │   ├── AGENTS.md                    the CORE layer; ARCHETYPE / PROJECT stay per project as KS_PROJECT.md / KS_SPEC.md (docs/decisions/0016)
 │   ├── CLAUDE.local.md              `@AGENTS.md`
-│   ├── .agents/hooks/               hook scripts + hooks.json (single source; in-project layout)
-│   ├── .agents/skills/              Group-A skills incl. define-agent, delegate-work, ks-start, ks-reload (single source for both harnesses)
-│   ├── .tksfw/config.toml           model routing: tiers → provider tables (docs/model-routing.md)
+│   ├── .tksfw/config.toml           the project's own changes to the plugin's defaults (empty at first)
 │   ├── .agents/agents/              agent definitions (neutral source; hooks render .codex/agents + .claude/agents)
 │   ├── .tksfw/workarea/.keep        ledgers, tasks.md, STATE.md live here at runtime
-│   └── .codex/                      config.toml, prompts/, agents/
-├── plugin-src/                      hand-maintained plugin sources (manifests, README, tksfw-init, bootstrap, tksfw-tools)
-│   ├── tksfw/                       manifests, README, skills/tksfw-init (project instantiation from the plugin), bootstrap/ stanzas
+│   ├── .codex/config.toml           Codex permission profile
+│   └── .claude/settings.json        the same deny rules for Claude Code
+├── plugin-src/                      plugin sources
+│   ├── tksfw/                       hooks/, skills/, config.defaults.toml (routing, HIL, limits), bootstrap/ stanzas, both manifests, README
 │   └── tksfw-tools/                 both manifests, mcp/codex.json, mcp/claude.json, hooks/check_tools.py
 ├── plugins/                         GENERATED from template/ + plugin-src/ — committed so a clone installs without a build
-│   ├── tksfw/                       skills + hooks + both manifests
+│   ├── tksfw/                       hooks, skills, defaults, ks, the project template and installer, both manifests
 │   └── tksfw-tools/                 Perplexity + Playwright MCP servers (optional companion)
 ├── .agents/plugins/marketplace.json Codex catalog  → ./plugins/*
 ├── .claude-plugin/marketplace.json  Claude Code catalog → ./plugins/*
 ├── tools/
-│   ├── build_plugin.py              template → plugins/tksfw + dist/*.zip (+ --check for drift)
-│   ├── new_project.py               instantiate / update a project from template/ (full or --plugin-mode)
+│   ├── build_plugin.py              plugin-src + template → plugins/ + dist/*.zip (+ --check for drift)
+│   ├── new_project.py               create / update a project from template/
 │   └── release.sh                   bump VERSION, test, build, commit, tag
-├── tests/run_tests.py               skill suite + build + plugin-mode & in-project hook runs
+├── tests/run_tests.py               skill suites, plugin build, hook runs, ks
 ├── docs/
 │   ├── distribution.md              how to build, release and install (git, ZIP, archive, manual)
 │   ├── model-routing.md             tiers, roles, routing tables, mid-session switching

@@ -8,8 +8,8 @@ Usage:
 Exit codes: 0 = no errors (warnings may be printed), 2 = errors, 1 = usage / file not found.
 
 Errors [E] block the write (the PostToolUse hook calls this); warnings [W] are advisory.
-The role vocabulary and naming options come from .tksfw/config.toml ([roles], [naming]); without
-that file the validator falls back to the method's default vocabulary. Standard library only.
+The role vocabulary and naming options come from the project configuration ([roles], [naming]); outside
+a project the validator falls back to the method's default vocabulary. Standard library only.
 """
 import sys
 sys.dont_write_bytecode = True
@@ -20,6 +20,7 @@ import json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "yaml-log-entry", "assets")))
 import layout  # noqa: E402  (shared module: where the project keeps its TKSfw files)
+import ksconfig  # noqa: E402
 
 try:
     import tomllib
@@ -58,8 +59,7 @@ def find_models(start):
 def load_models(path):
     if not path or tomllib is None or not os.path.isfile(path):
         return None
-    with open(path, "rb") as fh:
-        return tomllib.load(fh)
+    return ksconfig.load(path)
 
 
 def vocabulary(models):
@@ -150,7 +150,7 @@ def validate_text(text, path, models=None, siblings=()):
             E.append("`model`/`model_reasoning_effort` must not be hand-written (codex_agent_files = \"strip\"); "
                      "models are routed from .tksfw/config.toml")
         else:
-            W.append("`model`/`model_reasoning_effort` are rendered by sync_harness.py --models from the "
+            W.append("`model`/`model_reasoning_effort` are rendered by TKSfw from the "
                      "routing table; hand-written values will be overwritten")
     return E, W, data
 

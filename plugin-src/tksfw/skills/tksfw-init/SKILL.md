@@ -25,8 +25,7 @@ Everything it writes is plain files inside the project; the plugin directory its
 
    | Goal | Command |
    |---|---|
-   | New project, tooling from the plugin (default) | `python3 <PLUGIN>/skills/tksfw-init/assets/new_project.py <project> --plugin-mode` |
-   | New self-contained project (hooks + skills copied in-tree; no plugin dependency) | `python3 <PLUGIN>/skills/tksfw-init/assets/new_project.py <project>` |
+   | New project | `python3 <PLUGIN>/skills/tksfw-init/assets/new_project.py <project>` |
    | Update to the installed version (keeps locally edited files, lists them) | `… <project> --update` |
    | Move a pre-4.0.0 project from `.agents/` to `.tksfw/` (`--update` does it too) | `… <project> --migrate --dry-run`, show the plan, then `… <project> --migrate` |
    | Disarm / re-arm the framework here | `… <project> --disable` / `--enable` |
@@ -36,9 +35,7 @@ Everything it writes is plain files inside the project; the plugin directory its
    `layers` in `.tksfw/.tksfw.json`) are the user's content: `--update` never touches them and preserves
    the `layers` stanza. On a new project, suggest writing `KS_SPEC.md` (and `KS_PROJECT.md` when an archetype
    applies); the first session then lists them at start and the `ks-start` skill (`$ks-start` in Codex, `/tksfw:ks-start` in Claude Code) begins execution.
-4. Ask the user to re-trust hooks in Codex `/hooks` if the project is self-contained (in-project hooks);
-   plugin-mode projects need nothing (the plugin's hooks are already trusted).
-5. Log the initialisation or update in `.tksfw/workarea/changes.yaml` (Layer CORE) via the
+4. Log the initialisation or update in `.tksfw/workarea/changes.yaml` (Layer CORE) via the
    `yaml-log-entry` skill once the project is armed.
 
 ## Notes
@@ -47,12 +44,14 @@ Everything it writes is plain files inside the project; the plugin directory its
   `ks project migrate` in a terminal. Never pass `--force` or `--allow-downgrade` unless the user says so.
 - Every machine that opens the project needs TKSfw 4.0.0 or newer BEFORE it is migrated; older versions
   stay inert in a migrated project.
-- `--plugin-mode` projects contain no hooks/skills of their own; the installed plugin serves them and
-  yields automatically to projects that carry their own `.agents/hooks/`.
+- A project contains no hooks or skills of the framework; the installed plugin serves them.
+- `.claude/settings.json` and `.codex/config.toml` are shared with other tools: only TKSfw's own settings in
+  them are added or refreshed. `.tksfw/config.toml` holds the project's changes to the plugin's defaults and
+  is never overwritten.
 - A disarmed project (`"enabled": false`) keeps all its files; the hooks and model routing simply
   stop acting there until `--enable`.
 - Operator name: ledger entries record `OwnerSessionUserName`. If the SessionStart line shows
   "UNKNOWN" or "(from git config — set it)", run `… --set-operator "<name>"` once on this machine
   (writes `~/.config/tksfw/user.toml`); `TKSFW_USER` overrides it.
-- Provider routing: review `.tksfw/config.toml` after the first install (`[routing.<provider>]` must
-  match the provider this machine uses; `route_model.py --print` shows the resolution).
+- Provider routing: check it after the first install (`ks routing list`): one `[routing.<provider>]` table must
+  match the provider this machine uses; the project's own tables go in `.tksfw/config.toml`.

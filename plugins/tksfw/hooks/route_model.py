@@ -5,7 +5,7 @@ Matcher (hooks.json): `^(Agent|Task)$|spawn_agent`. Codex exposes `spawn_agent` 
 Claude Code exposes `Agent` (formerly `Task`).
 
 At every spawn the hook
-  1. loads `.tksfw/config.toml` fresh from disk (so edits apply to the next spawn: no restart,
+  1. loads the configuration fresh from disk — plugin defaults overlaid with `.tksfw/config.toml` (so edits apply to the next spawn: no restart,
      no hook re-trust — the script itself does not change),
   2. selects the routing table for the provider this session is connected to
      ($TKSFW_ROUTING → `selected = "<table>"` in config.toml (`ks routing use`) → Codex
@@ -15,7 +15,7 @@ At every spawn the hook
   4. returns `permissionDecision: "allow"` + `updatedInput` = the original arguments plus
         Codex:        model, reasoning_effort
         Claude Code:  model                (effort is rendered into .claude/agents/*.md by
-                                            sync_harness.py --models; the Agent tool has no
+                                            agentlib.py; the Agent tool has no
                                             per-invocation effort parameter)
      plus `additionalContext` telling the orchestrator which model the child runs on so the
      Handoff/Event ledger `Model:` field is recorded from fact.
@@ -23,14 +23,14 @@ At every spawn the hook
 
 Unknown role → DENY (or allow-unchanged when on_unknown_role = "inherit"). Missing routing for
 the current provider → DENY with the list of available tables (fail loud, never silently on the
-parent's model). No config.toml at all → the hook does nothing (project without routing).
+parent's model).
 Internal errors → exit 0 silently (fail-open), logged to hooks.log.
 
 Standalone:
-  python3 .agents/hooks/route_model.py --print        # resolved table for THIS environment
-  python3 .agents/hooks/route_model.py --check        # validate config.toml (exit 1 on problems)
-  python3 .agents/hooks/route_model.py --main [--codex|--claude]   # main-session (judge tier) model per harness, JSON
-  python3 .agents/hooks/route_model.py --resolve sources-researcher   # one lookup
+  python3 <plugin>/hooks/route_model.py --print        # resolved table for THIS environment
+  python3 <plugin>/hooks/route_model.py --check        # validate config.toml (exit 1 on problems)
+  python3 <plugin>/hooks/route_model.py --main [--codex|--claude]   # main-session (judge tier) model per harness, JSON
+  python3 <plugin>/hooks/route_model.py --resolve sources-researcher   # one lookup
 """
 import sys
 sys.dont_write_bytecode = True
@@ -41,11 +41,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hooklib as H  # noqa: E402
+import ksconfig  # noqa: E402  (yaml-log-entry/assets, on the path through hooklib)
 
-try:
-    import tomllib
-except ImportError:                              # Python < 3.11: routing unavailable, fail-open
-    tomllib = None
+tomllib = ksconfig.tomllib                       # None on Python < 3.11: routing unavailable, fail-open
 
 EFFORTS = {"codex": ("minimal", "low", "medium", "high", "xhigh"),
            "claude": ("low", "medium", "high", "xhigh", "max")}
@@ -59,12 +57,9 @@ def models_path():
 
 
 def load_table(path=None):
-    """Parsed config.toml or None when absent. Raises on syntax errors (caller decides)."""
-    path = path or models_path()
-    if not os.path.isfile(path) or tomllib is None:
-        return None
-    with open(path, "rb") as fh:
-        return tomllib.load(fh)
+    """The merged configuration (plugin defaults + project file), or None without tomllib. Raises on syntax
+    errors (caller decides)."""
+    return ksconfig.load(path or models_path())
 
 
 def validate(table, harness=None):
@@ -317,7 +312,7 @@ def journal(entry):
 def print_table(harness, session_override=None):
     table = load_table()
     if table is None:
-        print(f"no routing: {models_path()} not found" + (" (tomllib unavailable)" if tomllib is None else ""))
+        print("no routing: Python 3.11 or newer is required")
         return 1
     key, tab, how = select_routing(table, harness, session_override=session_override)
     print(f"config: {models_path()}")
@@ -375,7 +370,7 @@ def main():
     if "--check" in args:
         table = load_table()
         if table is None:
-            print("no config.toml"); sys.exit(1)
+            print("Python 3.11 or newer is required"); sys.exit(1)
         probs = validate(table, harness_arg)
         print("\n".join(probs) if probs else "config.toml ok")
         sys.exit(1 if probs else 0)
@@ -402,7 +397,7 @@ def main():
         deny(f"TKSfw routing: cannot parse {models_path()}: {e}")
         sys.exit(0)
     if table is None:
-        sys.exit(0)                                              # no routing configured
+        sys.exit(0)                                              # routing unavailable on this Python
     harness = detect_harness(payload, tool_name)
     deleg = table.get("delegation") if isinstance(table.get("delegation"), dict) else {}
     if deleg.get("deny_nested_spawn", True) and nested_spawn(payload):

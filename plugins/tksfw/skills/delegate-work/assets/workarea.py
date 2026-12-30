@@ -38,6 +38,7 @@ KEY_RE = re.compile(r"^(?:([0-9A-Za-z]{8})\.)?([A-Za-z0-9_-]+)(?:\.(\d+))?$")   
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "yaml-log-entry", "assets")))
 import layout  # noqa: E402  (shared module: where the project keeps its TKSfw files)
+import ksconfig  # noqa: E402
 
 
 def project_root():
@@ -56,11 +57,9 @@ LEDGER_FILES = {"changes.yaml", "lessons.yaml", "handoffs.yaml", "events.yaml", 
 
 
 def max_parallel():
-    """[delegation] max_parallel_agents from .tksfw/config.toml (default 4)."""
+    """[delegation] max_parallel_agents from the project configuration (default 4)."""
     try:
-        import tomllib
-        with open(LAYOUT.config, "rb") as fh:
-            v = (tomllib.load(fh).get("delegation") or {}).get("max_parallel_agents", 4)
+        v = (ksconfig.load(LAYOUT.config).get("delegation") or {}).get("max_parallel_agents", 4)
         return int(v) if int(v) > 0 else 4
     except Exception:
         return 4
@@ -129,11 +128,6 @@ def completed_tasks():
     if not os.path.isfile(TASKS_MD):
         return ids
     try:
-        parser_dir = os.path.join(ROOT, ".agents", "skills", "yaml-log-entry", "assets")
-        if not os.path.isdir(parser_dir):                        # plugin layout: sibling skill
-            parser_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                                      "yaml-log-entry", "assets")
-        sys.path.insert(0, parser_dir)
         from tasks_parse import parse_tasks, is_completed
         tasks, _ = parse_tasks(open(TASKS_MD, encoding="utf-8").read())
         return {t["id"] for t in tasks if is_completed(t)}

@@ -2,6 +2,32 @@
 
 All notable changes to TKSfw. Format: Keep a Changelog; versions follow semver (`VERSION`).
 
+## [5.0.0] — 2026-12-30
+
+One way to install, and shared files that stay shared. Major version: commands and options are removed. ADR 0019, parts A and B.
+
+### Removed
+- Full mode: `ks project init --full`, `new_project.py --plugin-mode` and `--no-sync`, `ks harness sync`, `sync_harness.py`, the `plugin_mode` manifest entry and the rule that made the plugin yield to in-project hooks. Hooks and skills always run from the installed plugin. No conversion is provided: no full-mode projects exist.
+- `dist/tksfw-template-<v>.zip`: a project cannot work without the plugin, and the plugin carries the template and the installer.
+
+### Changed
+- Hook and skill sources moved from `template/.agents/` to `plugin-src/tksfw/`; `template/` holds only what a project receives. The plugin no longer ships a second copy of its hooks and skills.
+- `.codex/config.toml` and `.claude/settings.json`: TKSfw owns single settings, recorded in the manifest under `settings`, never the file. `init` adds them to an existing file, `update` refreshes them next to other tools' settings, and a value you changed or removed stays as you left it and is reported.
+- Configuration defaults moved to `config.defaults.toml` in the plugin. `.tksfw/config.toml` holds only the project's changes and is never overwritten, so `ks hil set` and `ks routing use` no longer stop the project from following new defaults. A complete file from 4.x stays valid; an unmodified one is replaced by the new short one.
+- `ks project update` keeps manifest entries it does not know.
+- `ks project init` refuses unknown options.
+
+### Added
+- `ks harness render [--check] [--routing T]`: re-render the agent mirrors after a routing change by hand.
+
+### Fixed
+- `tksfw-tools`: the start-up check ran, and created `.playwright/`, in every folder. It now acts only in an armed project and writes nothing. The guides explain how to enable the plugin per project.
+- The `define-agent`, `delegate-work` and `ks-start` skills pointed at scripts that did not exist in most projects.
+
+### Upgrading from 4.x
+1. Upgrade the framework, re-trust the hooks in Codex `/hooks`, `ks harness retrust --ack`.
+2. Per project, with no session open: `ks project update`.
+
 ## [4.0.0] — 2026-12-27
 
 TKSfw gets its own folder in the project. Major version: the manifest path is part of the compatibility promise. ADR 0018.

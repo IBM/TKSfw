@@ -4,8 +4,7 @@ project state (PWF gap C2). It is a **read-first resume cursor, NOT a source of 
 no rule content, it only projects the authoritative files so a resuming (or post-compaction) agent
 can reconstitute state from one short read.
 
-Wired as a `Stop` hook (see `.agents/hooks/hooks.json`, mirrored to `.codex/hooks.json` and
-`.claude/settings.json`) so it refreshes at every turn-end from the files on disk. Also imported
+Wired as a `Stop` hook (see `hooks.json`) so it refreshes at every turn-end from the files on disk. Also imported
 by `inject_state.py` (SessionStart) so the snapshot is regenerated right before it is injected
 after startup/resume/compaction. Runnable standalone: `python3 refresh_state.py [--out <path>]
 [--print]`. Harness-neutral: reads no hook payload fields.

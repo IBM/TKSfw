@@ -7,8 +7,7 @@ description: Start executing the current project as its project layers prescribe
 
 Group A skill (policy + method): it depends only on `AGENTS.md`; the archetype and project specifics
 are read from the archetype/spec files as **data**. It never restates the discovery tiers — `ks layers resolve`
-is the one resolver (`python3 .agents/hooks/layers.py resolve` when `ks` is not on PATH; in plugin
-mode the script lives under the plugin's `hooks/`).
+is the one resolver (`python3 <plugin>/hooks/layers.py resolve` when `ks` is not on PATH).
 
 Loading the layers is automatic (the session-start block lists them). This skill adds the explicit,
 deterministic **start**: verify, journal, then run the archetype's start protocol.

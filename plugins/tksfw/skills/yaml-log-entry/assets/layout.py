@@ -7,14 +7,14 @@
       workarea/             ledgers, tasks.md, STATE.md, archive/, exports/, .hook-state/
       worktrees/            subagent git worktrees
       history/              previous generations (ks project reset --archive)
-    .agents/                shared with the harnesses: agents/, skills/, hooks/ (full mode)
+    .agents/                shared with the harnesses: agents/, skills/
 
 Before 4.0.0 all of the above lived in `.agents/`. Such a project keeps working where it is until it is
 migrated (`ks project migrate`, or any `ks project update`): `resolve()` returns the legacy paths for it.
 A project is in exactly one layout at a time; nothing ever reads or writes both.
 
 Imported by the hooks, the skill scripts, new_project.py and ks. It lives in yaml-log-entry/assets because
-that folder travels with every copy of the skills (plugin, project, .claude/skills mirror). Standard library only; importing it has no side effects.
+every other skill script already depends on that folder. Standard library only; importing it has no side effects.
 """
 import os
 

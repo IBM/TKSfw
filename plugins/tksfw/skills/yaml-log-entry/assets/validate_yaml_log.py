@@ -143,23 +143,20 @@ def hil_policy(ledger_path=None):
     root = os.environ.get("TKSFW_PROJECT_ROOT")
     if root:
         cands += [os.path.join(root, d, n) for d, n in ((".tksfw", "config.toml"), (".agents", "config.toml"), (".agents", "models.toml"))]
-    for mp in cands:
-        if os.path.isfile(mp):
-            try:
-                import tomllib
-                with open(mp, "rb") as fh:
-                    t = tomllib.load(fh).get("hil") or {}
-                if str(t.get("impact", "")).upper() in IMPACT_ORDER:
-                    pol["impact"] = str(t["impact"]).upper()
-                if str(t.get("reversibility", "")).upper() in REVERSIBILITY_ORDER:
-                    pol["reversibility"] = str(t["reversibility"]).upper()
-                if str(t.get("logic", "")).lower() in ("and", "or"):
-                    pol["logic"] = str(t["logic"]).lower()
-                if str(t.get("mode", "")).lower() in ("enforce", "advisory"):
-                    pol["mode"] = str(t["mode"]).lower()
-            except Exception:
-                pass
-            break
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import ksconfig
+        t = ksconfig.load(next((mp for mp in cands if os.path.isfile(mp)), None)).get("hil") or {}
+        if str(t.get("impact", "")).upper() in IMPACT_ORDER:
+            pol["impact"] = str(t["impact"]).upper()
+        if str(t.get("reversibility", "")).upper() in REVERSIBILITY_ORDER:
+            pol["reversibility"] = str(t["reversibility"]).upper()
+        if str(t.get("logic", "")).lower() in ("and", "or"):
+            pol["logic"] = str(t["logic"]).lower()
+        if str(t.get("mode", "")).lower() in ("enforce", "advisory"):
+            pol["mode"] = str(t["mode"]).lower()
+    except Exception:
+        pass
     return pol
 
 

@@ -4,8 +4,7 @@ Everything under `plugins/` is produced by `python3 tools/build_plugin.py` (or `
 
 | Source | Becomes |
 |---|---|
-| `template/.agents/hooks/`, `template/.agents/skills/` | `plugins/tksfw/hooks/`, `plugins/tksfw/skills/` (hook commands rewritten to `${CLAUDE_PLUGIN_ROOT}`, skill tests dropped) |
-| `plugin-src/tksfw/` | manifests, README, `skills/tksfw-init/`, `bootstrap/` (version injected) |
+| `plugin-src/tksfw/` | `plugins/tksfw/`: hooks, skills (tests dropped), `config.defaults.toml`, `bootstrap/`, manifests (version injected), README |
 | `template/` + `tools/new_project.py` + `VERSION` | `plugins/tksfw/skills/tksfw-init/assets/` |
 | `tools/ks`, `tools/ks-completion.sh` | `plugins/tksfw/bin/` |
 | `plugin-src/tksfw-tools/` | `plugins/tksfw-tools/` (verbatim, version injected) |

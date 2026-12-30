@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Instantiate the TKS method in a project folder from template/ (works on Box-synced folders).
 
-    python3 tools/new_project.py /path/to/project                 # full: method text + in-project tooling
-    python3 tools/new_project.py /path/to/project --plugin-mode   # method text only; tooling comes from
-                                                                  # the installed tksfw plugin
+    python3 tools/new_project.py /path/to/project                 # create (arm) a project
     python3 tools/new_project.py /path/to/project --update        # refresh unmodified framework files,
                                                                   # report locally edited ones, never overwrite them
     python3 tools/new_project.py /path/to/project --migrate [--dry-run]   # pre-4.0.0 project: .agents/ → .tksfw/
@@ -14,19 +12,14 @@
     python3 tools/new_project.py --set-operator "Carlos Veira"    # write ~/.config/tksfw/user.toml (per user, once)
     python3 tools/new_project.py --show-operator                  # resolved operator name and its source
 
-Full mode copies:   AGENTS.md, CLAUDE.local.md, .agents/{hooks,skills,agents}, .tksfw/, .codex/, .claude/settings.json
-                    then runs .agents/hooks/sync_harness.py (generates .codex/hooks.json,
-                    .claude/settings.json and the .claude/skills mirrors).
-Plugin mode copies: AGENTS.md, CLAUDE.local.md, .tksfw/, .agents/agents/, .codex/config.toml,
-                    .claude/settings.json (permission deny rules — the Claude Code twin of .codex/config.toml)
+A project receives the method files only; hooks and skills run from the installed plugin. Three kinds of file:
+  framework   AGENTS.md, CLAUDE.local.md …      refreshed while unmodified (hash manifest), kept and reported when edited
+  shared      .claude/settings.json, .codex/config.toml   TKSfw owns single settings in them, never the file
+                                                (shared_settings.py); other tools' and the user's settings stay
+  project     .tksfw/config.toml                the project's own changes to the plugin's defaults; never overwritten
 --update also removes files the template no longer ships when they are still byte-identical to what was
-installed (pristine); an edited copy is kept and listed.
-                    (no hooks, no skills, no harness mirrors — the plugin provides them).
-
-A manifest `.tksfw/.tksfw.json` records the framework version, `enabled` (the ARMING switch every
-hook checks first — false makes the framework inert in this project on both harnesses) and the
-SHA-256 of every file installed, so --update can tell "unchanged since install" (safe to refresh)
-from "edited locally" (kept, listed for manual merge). Standard library only; no git required.
+installed (edited ones are reported as retired, never deleted). Standard library only. The manifest is
+.tksfw/.tksfw.json; --update changes TKSfw's own entries in it and keeps all others.
 """
 import sys
 sys.dont_write_bytecode = True
@@ -41,15 +34,23 @@ import glob
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Two layouts: repository (tools/new_project.py + ../template + ../VERSION) and plugin skill assets
-# (skills/tksfw-init/assets/{new_project.py,template/,VERSION}).
+# Two layouts: repository (tools/new_project.py + ../template + ../VERSION, plugin sources in ../plugin-src/tksfw)
+# and plugin skill assets (skills/tksfw-init/assets/{new_project.py,template/,VERSION}).
 REPO = HERE if os.path.isdir(os.path.join(HERE, "template")) else os.path.normpath(os.path.join(HERE, ".."))
 TEMPLATE = os.path.join(REPO, "template")
 MANIFEST_REL = os.path.join(".tksfw", ".tksfw.json")
-sys.path.insert(0, os.path.join(TEMPLATE, ".agents", "skills", "yaml-log-entry", "assets"))
+PLUGIN = os.path.normpath(os.path.join(HERE, "..", "..", "..")) if REPO == HERE else os.path.join(REPO, "plugin-src", "tksfw")
+HOOKS = os.path.join(PLUGIN, "hooks")
+sys.path.insert(0, HOOKS)
+sys.path.insert(0, os.path.join(PLUGIN, "skills", "yaml-log-entry", "assets"))
 import layout  # noqa: E402  (shared module: where a project keeps its TKSfw files)
+import shared_settings as SS  # noqa: E402
+PROJECT_FILES = {".tksfw/config.toml"}                     # the project's own values: installed once, never overwritten
 SKIP_NAMES = {"__pycache__", ".DS_Store", ".hook-state", "STATE.md", ".mirror.json"}
-PLUGIN_MODE_EXCLUDE_TOP = {os.path.join(".agents", "hooks"), os.path.join(".agents", "skills")}
+
+
+FULL_CONFIG_NOTE = (".tksfw/config.toml holds a complete copy from an earlier version. It stays valid, but each of its values "
+                    "overrides the plugin's default: delete what this project did not change to follow new defaults.")
 
 
 def version():
@@ -57,23 +58,29 @@ def version():
         return fh.read().strip()
 
 
+MODEL_LINE = re.compile(r'^(model|model_reasoning_effort)\s*=')
+
+
 def _norm_hash(rel, path):
-    """Hash for classification. `.codex/config.toml` is compared without the top-level `model` /
-    `model_reasoning_effort` lines that `ks` writes for the main session (3.2.0), so they never count as
-    a local edit; the refresh keeps them (see the copy loop)."""
-    if rel.replace(os.sep, "/") == ".codex/config.toml":
+    """Hash as recorded up to 4.x: `.codex/config.toml` without the `model` lines `ks` writes."""
+    if rel == ".codex/config.toml":
         with open(path, encoding="utf-8") as fh:
-            body = "".join(l for l in fh if not re.match(r'^(model|model_reasoning_effort)\s*=', l))
+            body = "".join(l for l in fh if not MODEL_LINE.match(l))
         return hashlib.sha256(body.encode("utf-8")).hexdigest()
     return sha256(path)
 
 
-def _model_lines(path):
+def shared_change(target, rel, prev):
+    """What TKSfw's settings in a shared file need: (Result or None, reason it cannot be edited)."""
+    want = SS.parse(rel, SS.read(TEMPLATE, rel))
+    text = SS.read(target, rel)
+    old = ((prev or {}).get("settings") or {}).get(rel)
     try:
-        with open(path, encoding="utf-8") as fh:
-            return [l for l in fh if re.match(r'^(model|model_reasoning_effort)\s*=', l)]
-    except OSError:
-        return []
+        if old is None and text and ((prev or {}).get("files") or {}).get(rel) == _norm_hash(rel, os.path.join(target, rel)):
+            old = {k: v for k, v in SS.parse(rel, text).items() if not MODEL_LINE.match(k + "=")}   # unmodified since a 4.x install
+        return SS.change(rel, text, old, want), None
+    except SS.Unsupported as e:
+        return None, str(e)
 
 
 def sha256(path):
@@ -84,23 +91,20 @@ def sha256(path):
     return h.hexdigest()
 
 
-def template_files(plugin_mode):
+def template_files():
     for dirpath, dirnames, filenames in os.walk(TEMPLATE):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_NAMES)
         rel_dir = os.path.relpath(dirpath, TEMPLATE)
         rel_dir = "" if rel_dir == "." else rel_dir
-        if plugin_mode and any(rel_dir == x or rel_dir.startswith(x + os.sep) for x in PLUGIN_MODE_EXCLUDE_TOP):
-            continue
         for f in sorted(filenames):
             if f in SKIP_NAMES or f.startswith("._") or f.endswith(".pyc"):
                 continue
-            yield os.path.join(rel_dir, f) if rel_dir else f
+            yield (os.path.join(rel_dir, f) if rel_dir else f).replace(os.sep, "/")
 
 
 def _operator_name():
     """Operator from the hooks' resolution (user.toml / TKSFW_USER / git), or None — best effort."""
     try:
-        sys.path.insert(0, os.path.join(TEMPLATE, ".agents", "hooks"))
         import hooklib as H
         return H.operator_source()[0] or None
     except Exception:
@@ -187,21 +191,11 @@ def migration_plan(target, prev):
     live = sorted(d for d in os.listdir(wt) if os.path.isdir(os.path.join(wt, d))) if os.path.isdir(wt) else []
     if live:
         blockers.append(f"{len(live)} agent worktree(s) in .agents/worktrees ({', '.join(live[:4])}) — merge and prune them first (delegate-work: workarea.py prune)")
-    mentions, hard = [], []
-    recorded = (prev or {}).get("files") or {}
-    full = not (prev or {}).get("plugin_mode", False)
+    mentions = []
     for top in (".agents/hooks", ".agents/skills"):
         for r in sorted(_files_under(os.path.join(target, top))):
-            rel, p = f"{top}/{r}", os.path.join(target, top, r)
-            if "__pycache__" in rel or not OLD_PATH_CODE_RE.search(_read(p) or ""):
-                continue
-            if full and (rel in recorded or os.path.isfile(os.path.join(TEMPLATE, rel))):
-                if rel.endswith(".py") and recorded.get(rel) != sha256(p):
-                    hard.append(rel)                       # the refresh would keep it, and it would go on using the old paths
-            else:
-                mentions.append(f"{rel} (your own skill or script) uses the old paths")
-    if hard:
-        blockers.append(f"{len(hard)} framework script(s) edited locally still hard-code the old paths — restore them and re-apply your change on the new version: " + ", ".join(hard[:8]))
+            if "__pycache__" not in r and OLD_PATH_CODE_RE.search(_read(os.path.join(target, top, r)) or ""):
+                mentions.append(f"{top}/{r} (your own skill or script) uses the old paths")
     lay = (prev or {}).get("layers") if isinstance((prev or {}).get("layers"), dict) else {}
     for rel in dict.fromkeys(["KS_PROJECT.md", "KS_SPEC.md", "CLAUDE.md", "README.md", ".claude/settings.json", ".claude/settings.local.json",
                               ".codex/config.toml", ".agents/workarea/deliverables.yaml", ".agents/workarea/tasks.md"]
@@ -306,20 +300,18 @@ def rewrite_references(target, kept):
             changed.append(rel)
     if any(r.replace(os.sep, "/").startswith(".agents/agents/") for r in changed):          # their harness mirrors carry a copy of the text
         subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import agentlib; agentlib.sync(check=False)",
-                        os.path.join(TEMPLATE, ".agents", "hooks")], cwd=target, env={**os.environ, "TKSFW_PROJECT_ROOT": target}, capture_output=True)
+                        HOOKS], cwd=target, env={**os.environ, "TKSFW_PROJECT_ROOT": target}, capture_output=True)
     return changed
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", nargs="?")
-    ap.add_argument("--plugin-mode", action="store_true")
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--migrate", action="store_true", help="move a pre-4.0.0 project from .agents/ to .tksfw/ (what --update also does); nothing to do on a current one")
     ap.add_argument("--dry-run", action="store_true", help="with --migrate: print the plan, write nothing")
     ap.add_argument("--force", action="store_true", help="migrate although sessions look active")
     ap.add_argument("--allow-downgrade", action="store_true", help="let --update replace a project written by a NEWER framework version")
-    ap.add_argument("--no-sync", action="store_true", help="skip sync_harness.py after copying")
     ap.add_argument("--disable", action="store_true", help="set enabled=false in .tksfw/.tksfw.json (disarm)")
     ap.add_argument("--enable", action="store_true", help="set enabled=true in .tksfw/.tksfw.json (re-arm)")
     ap.add_argument("--drift", action="store_true", help="report the project's framework files against this version; exit 1 on drift; writes nothing")
@@ -328,7 +320,6 @@ def main():
     ap.add_argument("--show-operator", action="store_true", help="print the resolved operator name and its source; exit 1 when unset")
     a = ap.parse_args()
     if a.set_operator is not None or a.show_operator:
-        sys.path.insert(0, os.path.join(TEMPLATE, ".agents", "hooks"))
         os.environ.setdefault("TKSFW_PROJECT_ROOT", os.getcwd())
         import hooklib as H
         if a.set_operator is not None:
@@ -390,21 +381,27 @@ def main():
     if a.drift:
         if prev is None:
             sys.exit(f"{target} carries no .tksfw/.tksfw.json — not a TKSfw project")
-        pm = prev.get("plugin_mode", False)
-        rep = {"version_project": prev.get("version"), "version_installed": version(), "plugin_mode": pm,
-               "enabled": prev.get("enabled", True) is not False, "unchanged": [], "outdated": [], "edited": [], "missing": []}
+        rep = {"version_project": prev.get("version"), "version_installed": version(),
+               "enabled": prev.get("enabled", True) is not False, "unchanged": [], "outdated": [], "edited": [], "missing": [], "settings_kept": {}}
         rep["legacy_layout"] = layout.resolve(target).legacy
         ph = migrated_manifest(prev)["files"]
-        for rel in template_files(pm):
+        for rel in template_files():
             dst = os.path.join(target, rel)
-            if rep["legacy_layout"] and rel.startswith(layout.DIR + os.sep):       # not migrated yet: compare in place
+            if rep["legacy_layout"] and rel.startswith(layout.DIR + "/"):       # not migrated yet: compare in place
                 dst = layout.resolve(target).config if rel.endswith("config.toml") else os.path.join(target, layout.LEGACY_DIR, rel[len(layout.DIR) + 1:])
             h = sha256(os.path.join(TEMPLATE, rel))
             if not os.path.exists(dst):
                 rep["missing"].append(rel)
-            elif _norm_hash(rel, dst) == h:
+            elif rel in SS.FILES:
+                res, why = shared_change(target, rel, prev)
+                if res is None or res.kept:
+                    rep["settings_kept"][rel] = res.kept if res else [why]
+                rep["edited" if res is None else "outdated" if res.changed else "edited" if res.kept else "unchanged"].append(rel)
+            elif sha256(dst) == h:
                 rep["unchanged"].append(rel)
-            elif ph.get(rel) == _norm_hash(rel, dst):
+            elif rel in PROJECT_FILES and ph.get(rel) != sha256(dst):
+                rep["unchanged"].append(rel)           # the project's own values: not drift
+            elif ph.get(rel) == sha256(dst):
                 rep["outdated"].append(rel)            # untouched locally, newer in this version
             else:
                 rep["edited"].append(rel)              # edited locally (merge by hand)
@@ -414,12 +411,12 @@ def main():
             print(json.dumps(rep, indent=2))
         else:
             print(f"project v{rep['version_project']} · installed v{rep['version_installed']} · "
-                  f"{'plugin' if pm else 'full'} mode · {'armed' if rep['enabled'] else 'DISARMED'}")
+                  f"{'armed' if rep['enabled'] else 'DISARMED'}")
             for k in ("outdated", "edited", "missing"):
                 if rep[k]:
                     print(f"  {k}: {len(rep[k])}")
                     for r in rep[k][:40]:
-                        print(f"    {r}")
+                        print(f"    {r}" + (f" ({', '.join(rep['settings_kept'][r])})" if r in rep["settings_kept"] else ""))
             print(f"  unchanged: {len(rep['unchanged'])}")
             print("no drift" if not drift else "DRIFT — `--update` refreshes outdated files; edited ones need a manual merge")
         sys.exit(1 if drift else 0)
@@ -427,10 +424,6 @@ def main():
         sys.exit(f"{target} already carries TKSfw v{prev.get('version')} — use --update to refresh it")
     if not a.update and layout.leftovers(target):          # no manifest, but an old work area: a fresh install would start a second one
         sys.exit(f"{target} has a TKSfw work area in .agents/workarea (pre-4.0.0) — `ks project migrate {target}` (or --migrate) moves and arms it")
-    if a.update and prev:
-        plugin_mode = prev.get("plugin_mode", False) if not a.plugin_mode else True
-    else:
-        plugin_mode = a.plugin_mode
     migrated_cfg = bool(plan) and any(m[0].endswith("models.toml") for m in plan["moves"])     # pre-3.0.0 name
     if plan:
         migrate_layout(target, plan)
@@ -438,35 +431,45 @@ def main():
     prev_hashes = (prev or {}).get("files", {})
 
     installed, refreshed, kept, unchanged = [], [], [], []
-    new_hashes = {}
-    for rel in template_files(plugin_mode):
+    new_hashes, settings, settings_kept = {}, {}, {}
+    full_config = False
+    for rel in template_files():
         src = os.path.join(TEMPLATE, rel)
         dst = os.path.join(target, rel)
-        h = sha256(src)
-        new_hashes[rel] = h
-        if not os.path.exists(dst):
+        exists = os.path.exists(dst)
+        if rel in SS.FILES:                                # shared with other tools: only TKSfw's own settings
+            settings[rel] = SS.parse(rel, SS.read(TEMPLATE, rel))
+            res, why = shared_change(target, rel, prev) if exists else (None, None)
+            if res and res.changed:
+                SS.write(target, rel, res.text)
+            if exists and (res is None or res.kept):
+                settings_kept[rel] = res.kept if res else [why]
+            if exists:
+                (kept if res is None else refreshed if res.changed else kept if res.kept else unchanged).append(rel)
+                continue
+        else:
+            new_hashes[rel] = sha256(src)
+        if not exists:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst)
             installed.append(rel)
             continue
-        cur = _norm_hash(rel, dst)
-        if cur == h:
+        cur = sha256(dst)
+        if cur == new_hashes[rel]:
             unchanged.append(rel)
-        elif rel in prev_hashes and prev_hashes[rel] == cur:
-            keep_lines = _model_lines(dst) if rel.replace(os.sep, "/") == ".codex/config.toml" else []
-            shutil.copy2(src, dst)                     # untouched since install: safe to refresh
-            if keep_lines:                             # re-insert the ks-written main-session model lines
-                body = open(dst, encoding="utf-8").read().splitlines(keepends=True)
-                idx = next((i for i, l in enumerate(body) if l.startswith("[")), len(body))
-                body[idx:idx] = keep_lines
-                open(dst, "w", encoding="utf-8").write("".join(body))
+        elif prev_hashes.get(rel) == cur:
+            shutil.copy2(src, dst)                         # untouched since install: safe to refresh
             refreshed.append(rel)
+        elif rel in PROJECT_FILES:
+            unchanged.append(rel)                          # the project's own values
+            full_config = bool(re.search(r"^\[tiers\]", _read(dst) or "", re.M))
         else:
-            kept.append(rel)                           # locally edited (or pre-existing): never overwrite
+            kept.append(rel)                               # locally edited (or pre-existing): never overwrite
 
     removed, retired_kept = [], []
     for rel, h in prev_hashes.items():                 # files the template no longer ships (2.7.0)
-        if rel in new_hashes:
+        rel = rel.replace(os.sep, "/")
+        if rel in new_hashes or rel in SS.FILES:
             continue
         dst = os.path.join(target, rel)
         if not os.path.exists(dst):
@@ -481,18 +484,17 @@ def main():
         else:
             retired_kept.append(rel)
 
-    rewritten = rewrite_references(target, kept) if plan else []
+    rewritten = rewrite_references(target, kept + sorted(PROJECT_FILES) + sorted(SS.FILES)) if plan else []
 
-    manifest = {"framework": "TKSfw", "version": version(), "plugin_mode": plugin_mode,
-                "enabled": (prev or {}).get("enabled", True) is not False, "files": new_hashes}
-    for keep in ("resets", "layers", "installs"):          # generation history (ks project reset); layer paths (ks layers pin); install log
-        if (prev or {}).get(keep):
-            manifest[keep] = prev[keep]
+    manifest = dict(prev or {})                            # entries TKSfw does not know are kept
+    manifest.pop("plugin_mode", None)                      # up to 4.x
+    manifest.update({"framework": "TKSfw", "version": version(), "enabled": (prev or {}).get("enabled", True) is not False,
+                     "files": new_hashes, "settings": settings})
     # install log (2.5.0): every init/update is recorded here; the first session afterwards is told to log
     # it in changes.yaml (Layer CORE) — the operator has nothing to write by hand
     import datetime as _dt
     manifest.setdefault("installs", []).append({"ts": _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "version": version(),
-                                                "action": "update" if prev else "init", "mode": "plugin" if plugin_mode else "full",
+                                                "action": "update" if prev else "init",
                                                 "operator": _operator_name(),
                                                 **({"migrated": ".agents → .tksfw"} if plan else {})})
     manifest["installs"] = manifest["installs"][-20:]
@@ -504,16 +506,12 @@ def main():
 
     if a.json:
         print(json.dumps({"action": "update" if prev else "init", "version": manifest["version"], "previous": (prev or {}).get("version"),
-                          "root": target, "mode": "plugin" if plugin_mode else "full", "migrated_config": bool(migrated_cfg),
+                          "root": target, "migrated_config": bool(migrated_cfg),
                           "migrated": {"moves": plan["moves"], "rewritten": rewritten, "mentions": plan["mentions"]} if plan else None,
                           "installed": installed, "refreshed": refreshed, "kept": kept, "removed": removed, "retired_kept": retired_kept,
-                          "unchanged": len(unchanged)}, indent=2))
-        if not plugin_mode and not a.no_sync:
-            sync = os.path.join(target, ".agents", "hooks", "sync_harness.py")
-            if os.path.isfile(sync):
-                subprocess.run([sys.executable, sync], cwd=target, check=False, capture_output=True)
+                          "settings_kept": settings_kept, "full_config": full_config, "unchanged": len(unchanged)}, indent=2))
         return
-    print(f"TKSfw v{manifest['version']} → {target}  ({'plugin' if plugin_mode else 'full'} mode)")
+    print(f"TKSfw v{manifest['version']} → {target}")
     if plan:
         for s_, d_ in plan["moves"]:
             print(f"  moved: {s_} → {d_}")
@@ -528,28 +526,20 @@ def main():
         if items:
             print(f"  {label}: {len(items)}")
             for r in items[:40]:
-                print(f"    {r}")
+                print(f"    {r}" + (f" ({', '.join(settings_kept[r])})" if r in settings_kept else ""))
     print(f"  unchanged: {len(unchanged)}")
 
-    if not plugin_mode and not a.no_sync:
-        sync = os.path.join(target, ".agents", "hooks", "sync_harness.py")
-        if os.path.isfile(sync):
-            print("running sync_harness.py …")
-            subprocess.run([sys.executable, sync], cwd=target, check=False)
     action = "update" if prev else "install"
     print(f"\nRecorded: {action} of v{manifest['version']} in .tksfw/.tksfw.json — the first session logs it in "
           "changes.yaml (Layer CORE); nothing to write by hand.")
     print("\nNext steps")
-    if plugin_mode:
-        print("  1. Launch Codex (or Claude Code) in this folder. Codex asks once to trust the project's .codex layer — accept.")
-        print("  2. `ks doctor` here: 0 FAIL means the project is ready. Hooks run from the installed plugin, so there is")
-        print("     nothing to re-trust for this project unless the framework itself was upgraded (doctor says so).")
-    else:
-        print("  1. Launch Codex (or Claude Code) in this folder. Codex asks to trust the project's .codex layer — accept —")
-        print("     and lists the project's hooks: type /hooks and trust them (full mode ships its own hooks).")
-        print("  2. `ks harness retrust --ack` to record that trust, then `ks doctor` — 0 FAIL means ready.")
+    print("  1. Launch Codex (or Claude Code) in this folder. Codex asks once to trust the project's .codex layer — accept.")
+    print("  2. `ks doctor` here: 0 FAIL means the project is ready. Hooks run from the installed plugin, so there is")
+    print("     nothing to re-trust for this project unless the framework itself was upgraded (doctor says so).")
     print("  3. Optional: describe the project in KS_PROJECT.md (archetype) / KS_SPEC.md (project spec).")
     print("  4. Start the run with the ks-start skill: Codex `$ks-start` (or /skills → ks-start); Claude Code `/tksfw:ks-start` (`/ks-start` when unambiguous).")
+    if full_config:
+        print("\n" + FULL_CONFIG_NOTE)
     if kept:
         print(f"\nReview the {len(kept)} locally edited file(s) against template/ and merge by hand.")
 

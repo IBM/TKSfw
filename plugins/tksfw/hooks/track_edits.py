@@ -236,7 +236,7 @@ def render_mirrors(rel_paths):
         return ""
     bad = [r for r in res if r[0] == "conflict"]
     if bad:
-        return ("Agent mirrors not rendered — fix and re-save the source (or run sync_harness.py --models): "
+        return ("Agent mirrors not rendered — fix and re-save the source (or run `ks harness render`): "
                 + "; ".join(f"{r[1]}: {r[2] if len(r) > 2 else ''}" for r in bad))
     return ""
 

@@ -49,10 +49,9 @@ def workarea(root=None):
 def limits(wa):
     out = dict(DEFAULT_LIMITS)
     try:
-        import tomllib
+        import ksconfig
         cp = layout.resolve(os.path.dirname(os.path.dirname(os.path.abspath(wa)))).config
-        with open(cp, "rb") as fh:
-            st = tomllib.load(fh).get("state") or {}
+        st = ksconfig.load(cp).get("state") or {}
         for k in out:
             if isinstance(st.get(k), int) and st[k] >= 0:
                 out[k] = st[k]

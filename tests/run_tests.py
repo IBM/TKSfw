@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """TKSfw test runner (standard library only).
 
-  1. yaml-log-entry skill suite (template/.agents/skills/yaml-log-entry/tests/run_tests.py)
+  1. yaml-log-entry skill suite (plugin-src/tksfw/skills/yaml-log-entry/tests/run_tests.py)
   2. Plugin build into a temp dir: manifests valid, ./-relative paths, every hook script present,
-     no `.agents/hooks/` command left, skills namespace complete
-  3. Hook scripts in PLUGIN mode: cwd = a scratch project, scripts run from the built plugin
+     skills namespace complete
+  3. Hook scripts run from the plugin: cwd = a scratch project, scripts run from the built plugin
      directory (CLAUDE_PLUGIN_ROOT set, CLAUDE_PROJECT_DIR unset) — refresh_state.py --print must
      succeed and write STATE.md into the *project* workarea, not into the plugin
-  4. Same scripts in IN-PROJECT mode (legacy layout) from a different cwd — still resolve the root
-  5. new_project.py: full + plugin-mode instantiation into temp dirs, --update keeps a local edit
+  4. Configuration: plugin defaults overlaid with .tksfw/config.toml; shared settings files (5.0.0, ADR 0019)
+  5. new_project.py: instantiation into temp dirs, --update keeps local edits, other tools' settings and
+     unknown manifest entries
   6. plugins/tksfw/ committed copy is up to date with the template (build --check)
   7. Model routing: config.toml validates; route_model.py resolves Codex/Claude spawns (table
      selection by CODEX_HOME model_provider, ANTHROPIC_BASE_URL, TKSFW_ROUTING), denies unknown
      roles and missing tables, ignores non-spawn tools, works from the plugin bundle;
-     sync_harness.py --models renders Codex agent TOML (inline/strip) and Claude mirrors
+     `ks harness render` renders Codex agent TOML (inline/strip) and Claude mirrors
   8. tksfw-tools plugin: both manifests, mcp/*.json valid with the expected secret mechanism per
      harness, marketplaces list both plugins, check_tools.py silent/advisory
   9. define-agent: skill suite; track_edits.py blocks a non-conforming .codex/agents/*.toml (exit 2)
@@ -21,8 +22,7 @@
      the plugin bundle); mirrors are unwatched; deleting the source prunes them; AGENTS.md kernel is
      harness-neutral
  10. Arming: plugin hooks are inert in a folder without .tksfw/.tksfw.json (nothing created), in a
-     project disabled via the manifest, and yield in a full-mode project; legacy in-project layout
-     without manifest stays armed; new_project --disable/--enable; version-skew warning
+     project disabled via the manifest; new_project --disable/--enable; version-skew warning
  11. tksfw-init: the plugin bundles SKILL.md + assets/{template,new_project.py,VERSION} and the
      bootstrap stanzas; a project can be created, disarmed and updated from the bundle alone
  12. delegate-work: skill tests; routing hook refuses nested spawns and the (N+1)th live subagent;
@@ -135,7 +135,7 @@ def main():
     layout_suite = subprocess.Popen([PY, os.path.join(REPO, "tests", "test_layout.py")], stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     # 1 — skill suite
-    r = run([PY, os.path.join(REPO, "template", ".agents", "skills", "yaml-log-entry", "tests", "run_tests.py")])
+    r = run([PY, os.path.join(REPO, "plugin-src", "tksfw", "skills", "yaml-log-entry", "tests", "run_tests.py")])
     check("yaml-log-entry suite", r.returncode == 0 and "cases passed" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -155,39 +155,40 @@ def main():
             check(f"manifest {m}", ok)
         hooks = json.load(open(os.path.join(plug, "hooks", "hooks.json"), encoding="utf-8"))
         cmds = [h["command"] for gs in hooks["hooks"].values() for g in gs for h in g["hooks"]]
-        check("hook commands rewritten to ${CLAUDE_PLUGIN_ROOT}",
-              cmds and all('"${CLAUDE_PLUGIN_ROOT}/hooks/' in c and ".agents/hooks" not in c for c in cmds), str(cmds))
-        check("sync_harness.py excluded from plugin", not os.path.exists(os.path.join(plug, "hooks", "sync_harness.py")))
+        check("hook commands run from ${CLAUDE_PLUGIN_ROOT}", cmds and all('"${CLAUDE_PLUGIN_ROOT}/hooks/' in c for c in cmds), str(cmds))
+        check("the plugin ships one copy of its hooks and skills",
+              not os.path.exists(os.path.join(plug, "skills", "tksfw-init", "assets", "template", ".agents", "hooks"))
+              and sum(f == "hooklib.py" for _d, _s, fs in os.walk(plug) for f in fs) == 1)
         skills = sorted(os.listdir(os.path.join(plug, "skills")))
         check("skills bundled", skills == ["define-agent", "delegate-work", "ks-reload", "ks-start", "register-deliverables", "tksfw-init", "verify-integrity", "verify-sources", "yaml-log-entry"], str(skills))
         check("skill tests dropped from bundle", not os.path.exists(os.path.join(plug, "skills", "yaml-log-entry", "tests")))
         check("validator present in bundle", os.path.isfile(os.path.join(plug, "skills", "yaml-log-entry", "assets", "validate_yaml_log.py")))
 
-        # 3 — plugin mode: scratch project with only the method instance
+        # 3 — scratch project with only the method files
         proj = os.path.join(tmp, "proj")
-        r = run([PY, os.path.join(work, "tools", "new_project.py"), proj, "--plugin-mode"])
-        check("new_project.py --plugin-mode", r.returncode == 0, r.stdout + r.stderr)
+        r = run([PY, os.path.join(work, "tools", "new_project.py"), proj])
+        check("new_project.py creates a project", r.returncode == 0, r.stdout + r.stderr)
         seed_agents(proj)
-        check("plugin-mode project has no .agents/hooks", not os.path.exists(os.path.join(proj, ".agents", "hooks")))
-        check("plugin-mode project has AGENTS.md + workarea",
+        check("project has no .agents/hooks", not os.path.exists(os.path.join(proj, ".agents", "hooks")))
+        check("project has AGENTS.md + workarea",
               os.path.isfile(os.path.join(proj, "AGENTS.md")) and os.path.isdir(os.path.join(proj, ".tksfw", "workarea")))
         env = {"CLAUDE_PLUGIN_ROOT": plug}
         sub = os.path.join(proj, "some", "nested", "dir")
         os.makedirs(sub)
         # root resolution probe (import hooklib from the plugin, cwd nested inside the project)
         probe = ("import sys; sys.path.insert(0, %r); import hooklib as H; "
-                 "print(H.PROJECT_ROOT); print(H.VALIDATOR_DIR); print(H.PLUGIN_MODE)") % os.path.join(plug, "hooks")
+                 "print(H.PROJECT_ROOT); print(H.VALIDATOR_DIR)") % os.path.join(plug, "hooks")
         r = run([PY, "-c", probe], cwd=sub, env=env)
         lines = r.stdout.strip().splitlines()
-        check("plugin mode: project root resolved by walking up from cwd",
-              r.returncode == 0 and len(lines) == 3 and os.path.realpath(lines[0]) == os.path.realpath(proj), r.stdout + r.stderr)
-        check("plugin mode: validator resolved inside the plugin",
-              len(lines) == 3 and lines[1].startswith(plug) and lines[2] == "True", r.stdout)
+        check("plugin: project root resolved by walking up from cwd",
+              r.returncode == 0 and len(lines) == 2 and os.path.realpath(lines[0]) == os.path.realpath(proj), r.stdout + r.stderr)
+        check("plugin: validator resolved inside the plugin",
+              len(lines) == 2 and lines[1].startswith(plug), r.stdout)
         r = run([PY, os.path.join(plug, "hooks", "refresh_state.py"), "--print"], cwd=proj, env=env)
-        check("plugin mode: refresh_state.py --print", r.returncode == 0, r.stdout[-300:] + r.stderr[-300:])
-        check("plugin mode: STATE.md written into the project workarea",
+        check("plugin: refresh_state.py --print", r.returncode == 0, r.stdout[-300:] + r.stderr[-300:])
+        check("plugin: STATE.md written into the project workarea",
               os.path.isfile(os.path.join(proj, ".tksfw", "workarea", "STATE.md")))
-        check("plugin mode: nothing written into the plugin dir",
+        check("plugin: nothing written into the plugin dir",
               not os.path.exists(os.path.join(plug, ".agents")) and not any(
                   f.endswith((".log", ".jsonl")) for f in os.listdir(os.path.join(plug, "hooks"))))
         payload = json.dumps({"session_id": "t", "cwd": proj, "hook_event_name": "SessionStart", "source": "startup", "turn_id": "x"})
@@ -199,42 +200,88 @@ def main():
                 ok = "hookSpecificOutput" in out
             except Exception:
                 ok = False
-        check("plugin mode: inject_state.py emits hook JSON", ok, r.stdout[-200:] + r.stderr[-200:])
+        check("plugin: inject_state.py emits hook JSON", ok, r.stdout[-200:] + r.stderr[-200:])
         # CLAUDE_PROJECT_DIR override wins even from an unrelated cwd
         r = run([PY, "-c", probe], cwd=tmp, env={"CLAUDE_PLUGIN_ROOT": plug, "CLAUDE_PROJECT_DIR": proj})
-        check("plugin mode: CLAUDE_PROJECT_DIR honoured", r.returncode == 0 and os.path.realpath(r.stdout.splitlines()[0]) == os.path.realpath(proj), r.stdout + r.stderr)
+        check("plugin: CLAUDE_PROJECT_DIR honoured", r.returncode == 0 and os.path.realpath(r.stdout.splitlines()[0]) == os.path.realpath(proj), r.stdout + r.stderr)
 
-        # 4 — in-project (full) mode from a foreign cwd
-        full = os.path.join(tmp, "full")
-        r = run([PY, os.path.join(work, "tools", "new_project.py"), full, "--no-sync"])
-        check("new_project.py full mode", r.returncode == 0, r.stdout + r.stderr)
-        seed_agents(full, ("x-planner", "output-validator", "x-builder", "report-builder", "sources-researcher"))
-        probe2 = ("import sys; sys.path.insert(0, %r); import hooklib as H; print(H.PROJECT_ROOT); print(H.PLUGIN_MODE)") \
-            % os.path.join(full, ".agents", "hooks")
-        r = run([PY, "-c", probe2], cwd=tmp)
-        ls = r.stdout.strip().splitlines()
-        check("in-project mode: legacy root resolution from foreign cwd",
-              r.returncode == 0 and len(ls) == 2 and os.path.realpath(ls[0]) == os.path.realpath(full) and ls[1] == "False", r.stdout + r.stderr)
-        r = run([PY, os.path.join(full, ".agents", "hooks", "sync_harness.py"), "--mode", "link"], cwd=full)
-        check("in-project mode: sync_harness.py", r.returncode == 0 and os.path.isfile(os.path.join(full, ".codex", "hooks.json"))
-              and os.path.isfile(os.path.join(full, ".claude", "settings.json")), r.stdout[-300:] + r.stderr[-300:])
+        # 4 — second project (routing, rendering); configuration merge
+        proj2 = os.path.join(tmp, "proj2")
+        r = run([PY, os.path.join(work, "tools", "new_project.py"), proj2])
+        seed_agents(proj2, ("x-planner", "output-validator", "x-builder", "report-builder", "sources-researcher"))
+        kc = ("import sys, json; sys.path.insert(0, %r); import ksconfig as C; print(json.dumps(C.load(sys.argv[1])))"
+              % os.path.join(plug, "skills", "yaml-log-entry", "assets"))
+        cfgp = os.path.join(tmp, "one.toml")
+        with open(cfgp, "w") as fh:
+            fh.write('[delegation]\nmax_parallel_agents = 2\n[routing.mine]\nmatch = { codex_model_provider = "ibm" }\nresearch = { model = "a" }\nbuild = { model = "b" }\njudge = { model = "c" }\n')
+        c = json.loads(run([PY, "-c", kc, cfgp]).stdout)
+        check("configuration: project values override key by key, the rest comes from the plugin, project tables match first",
+              c["delegation"] == {"max_parallel_agents": 2, "deny_nested_spawn": True} and c["roles"]["reviewer"] == "judge"
+              and list(c["routing"])[0] == "mine" and "ibm-anthropic-cc" in c["routing"], str(c)[:400])
+        c = json.loads(run([PY, "-c", kc, os.path.join(tmp, "absent.toml")]).stdout)
+        check("configuration: without a project file the defaults apply", c["delegation"]["max_parallel_agents"] == 4)
+        r = run([PY, os.path.join(work, "tools", "new_project.py"), os.path.join(tmp, "nope"), "--plugin-mode"])
+        check("the old mode options are gone", r.returncode != 0 and not os.path.exists(os.path.join(tmp, "nope")), r.stderr[-200:])
 
         # 5 — update semantics
-        agents_md = os.path.join(full, "AGENTS.md")
+        agents_md = os.path.join(proj2, "AGENTS.md")
         with open(agents_md, "a", encoding="utf-8") as fh:
             fh.write("\n<!-- local L3 rule -->\n")
-        r = run([PY, os.path.join(work, "tools", "new_project.py"), full, "--update", "--no-sync"])
+        r = run([PY, os.path.join(work, "tools", "new_project.py"), proj2, "--update"])
         check("new_project.py --update keeps local edits",
               r.returncode == 0 and "kept (edited locally)" in r.stdout and "local L3 rule" in open(agents_md, encoding="utf-8").read(), r.stdout + r.stderr)
-        r = run([PY, os.path.join(work, "tools", "new_project.py"), full, "--no-sync"])
+        r = run([PY, os.path.join(work, "tools", "new_project.py"), proj2])
         check("new_project.py refuses re-install without --update", r.returncode != 0)
+        npy = os.path.join(work, "tools", "new_project.py")
+        sh = os.path.join(tmp, "shared")
+        cs, cx, cf = (os.path.join(sh, *p) for p in ((".claude", "settings.json"), (".codex", "config.toml"), (".tksfw", "config.toml")))
+        def put(path, text):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        def get(path):
+            with open(path, encoding="utf-8") as fh:
+                return fh.read()
+        mine = '{\n    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "other-tool"}]}]},\n    "permissions": {"deny": ["Read(./secret)"]}\n}\n'
+        put(cs, mine)
+        put(cx, '# my file\nmodel = "m"\n\n[plugins."x@y"]\nenabled = true\n')
+        r = run([PY, npy, sh])
+        j = json.loads(get(cs))
+        check("init beside another tool: its hooks and rules stay, TKSfw's rules are added",
+              r.returncode == 0 and j["hooks"]["Stop"][0]["hooks"][0]["command"] == "other-tool" and j["permissions"]["deny"] == ["Read(./secret)", "Read(./_archive/**)", "Read(./_backup/**)"]
+              and get(cs).startswith(mine[:90]), get(cs))
+        import tomllib as _tl
+        t = _tl.loads(get(cx))
+        check("init beside an existing Codex configuration: same file, both sets of settings",
+              get(cx).startswith("# my file") and t["plugins"]["x@y"]["enabled"] and t["default_permissions"] == "hardened" and t["model"] == "m", get(cx))
+        man_p = os.path.join(sh, ".tksfw", ".tksfw.json")
+        man = json.loads(get(man_p))
+        man["other_data"] = {"k": 1}
+        man["settings"][".codex/config.toml"]["permissions"]["hardened"]["description"] = "older text"      # as if an older version had written it
+        put(man_p, json.dumps(man))
+        put(cx, get(cx).replace("TKSfw: write inside the workspace; _archive/ and _backup/ are not readable", "older text"))
+        put(cs, get(cs).replace(',"Read(./_backup/**)"', "").replace(', "Read(./_backup/**)"', ""))
+        put(cf, get(cf) + "\n[hil]\nimpact = \"LOW\"\n")
+        before = get(cf)
+        r = run([PY, npy, sh, "--update"])
+        j, t, man = json.loads(get(cs)), _tl.loads(get(cx)), json.loads(get(man_p))
+        check("update refreshes TKSfw's own setting beside a foreign one", t["permissions"]["hardened"]["description"].startswith("TKSfw: write") and t["plugins"]["x@y"]["enabled"], get(cx))
+        check("update keeps what the user removed, and says so", "Read(./_backup/**)" not in j["permissions"]["deny"] and "permissions.deny" in r.stdout, get(cs) + r.stdout)
+        check("update never touches the project's config.toml and does not call it an edit", get(cf) == before and "config.toml" not in r.stdout.split("kept")[-1].split("Recorded")[0], r.stdout)
+        check("update keeps manifest entries it does not know", man["other_data"] == {"k": 1} and "plugin_mode" not in man and "mode" not in man["installs"][-1], str(man)[:300])
+        snap = (get(cs), get(cx), get(cf))
+        r = run([PY, npy, sh, "--update"])
+        check("a second update changes nothing", (get(cs), get(cx), get(cf)) == snap and "refreshed" not in r.stdout, r.stdout)
+        put(cs, "{ broken")
+        r = run([PY, npy, sh, "--update"])
+        check("an unreadable shared file is left alone and reported", r.returncode == 0 and get(cs) == "{ broken" and "invalid JSON" in r.stdout, r.stdout + r.stderr)
 
         # 7 — model routing
-        def hook(tool_name, tool_input, env=None, cwd=full, script=None, extra=None):
+        def hook(tool_name, tool_input, env=None, cwd=proj2, script=None, extra=None):
             payload = {"session_id": "s", "cwd": cwd, "hook_event_name": "PreToolUse",
                        "tool_name": tool_name, "tool_use_id": "u", "tool_input": tool_input}
             payload.update(extra or {})
-            r = run([PY, script or os.path.join(full, ".agents", "hooks", "route_model.py")],
+            r = run([PY, script or os.path.join(plug, "hooks", "route_model.py")],
                     cwd=cwd, env=env, inp=json.dumps(payload))
             try:
                 return r, (json.loads(r.stdout) if r.stdout.strip() else {})
@@ -246,12 +293,12 @@ def main():
             fh.write('model = "gpt-5.6-sol"\nmodel_provider = "ibm"\n\n[model_providers.ibm]\nbase_url = "https://x"\n')
         base_env = {"CODEX_HOME": codex_home, "ANTHROPIC_BASE_URL": "", "TKSFW_ROUTING": "", "TKSFW_HOST": HOST}
         base_env = {k: v for k, v in base_env.items() if v} | {"CODEX_HOME": codex_home}
-        rm = os.path.join(full, ".agents", "hooks", "route_model.py")
-        r = run([PY, rm, "--check"], cwd=full, env=base_env)
+        rm = os.path.join(plug, "hooks", "route_model.py")
+        r = run([PY, rm, "--check"], cwd=proj2, env=base_env)
         check("routing: config.toml --check", r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr)
-        r = run([PY, rm, "--print", "--codex"], cwd=full, env=base_env)
+        r = run([PY, rm, "--print", "--codex"], cwd=proj2, env=base_env)
         check("routing: --print selects [routing.ibm-anthropic] from CODEX_HOME (first table matching provider ibm)", r.returncode == 0 and "routing='ibm-anthropic'" in r.stdout and "(match)" in r.stdout, r.stdout)
-        r = run([PY, rm, "--print", "--claude"], cwd=full, env={k: v for k, v in base_env.items() if k != "CODEX_HOME"} | {"CODEX_HOME": os.path.join(tmp, "nocodex")})
+        r = run([PY, rm, "--print", "--claude"], cwd=proj2, env={k: v for k, v in base_env.items() if k != "CODEX_HOME"} | {"CODEX_HOME": os.path.join(tmp, "nocodex")})
         check("routing: Claude Code without a base-URL match falls to default_routing = ibm-anthropic-cc", "routing='ibm-anthropic-cc'" in r.stdout and "selected_by=default_routing" in r.stdout, r.stdout)
         r, out = hook("spawn_agent", {"task_name": "sources-researcher_scan", "message": "m", "fork_turns": "none"},
                       env=base_env, extra={"turn_id": "t1"})
@@ -279,91 +326,91 @@ def main():
         check("routing: unknown role denied", hs.get("permissionDecision") == "deny" and "atlas" in hs.get("permissionDecisionReason", ""), r.stdout)
         r, out = hook("Bash", {"command": "ls"}, env=base_env, extra={"turn_id": "t3"})
         check("routing: non-spawn tool untouched", r.returncode == 0 and out == {}, r.stdout + r.stderr)
-        jl = os.path.join(host_state(full), "routing.jsonl")
+        jl = os.path.join(host_state(proj2), "routing.jsonl")
         check("routing: decisions journaled", os.path.isfile(jl) and sum(1 for _ in open(jl)) >= 4)
-        # plugin bundle: hook runs from the plugin dir against the plugin-mode project (has config.toml)
-        check("plugin-mode project carries config.toml", os.path.isfile(os.path.join(proj, ".tksfw", "config.toml")))
+        # plugin bundle: hook runs from the plugin dir against the project (has config.toml)
+        check("project carries config.toml", os.path.isfile(os.path.join(proj, ".tksfw", "config.toml")))
         r, out = hook("spawn_agent", {"agent_type": "output-validator"}, env=base_env | {"CLAUDE_PLUGIN_ROOT": plug},
                       cwd=proj, script=os.path.join(plug, "hooks", "route_model.py"), extra={"turn_id": "t4"})
         hs = out.get("hookSpecificOutput", {})
         check("routing from plugin bundle: validator → opus/high",
               hs.get("updatedInput", {}).get("model") == "claude-opus-5" and hs["updatedInput"].get("reasoning_effort") == "high", r.stdout + r.stderr)
-        # sync --models
-        agents = os.path.join(full, ".agents", "agents")
-        codex_mirrors = os.path.join(full, ".codex", "agents")
+        # agentlib.py = ks harness render
+        agents = os.path.join(proj2, ".agents", "agents")
+        codex_mirrors = os.path.join(proj2, ".codex", "agents")
         with open(os.path.join(agents, "sources-researcher.toml"), "w") as fh:
             fh.write('name = "sources-researcher"\ndescription = "Use PROACTIVELY when sources are needed."\nmodel = "stale"\n'
                      'sandbox_mode = "read-only"\ndeveloper_instructions = """\nFind sources.\n"""\n')
         with open(os.path.join(agents, "final-writer.toml"), "w") as fh:
             fh.write('# tksfw-tier: judge\nname = "final-writer"\ndescription = "MUST BE USED for assembling the final report."\n'
                      'developer_instructions = "Assemble deliverables/report.md from validated inputs; success: all sections present."\n')
-        sync = os.path.join(full, ".agents", "hooks", "sync_harness.py")
-        r = run([PY, sync, "--models", "--check"], cwd=full, env=base_env)
-        check("sync --models --check reports stale", r.returncode == 1 and "stale" in r.stdout, r.stdout + r.stderr)
-        r = run([PY, sync, "--models"], cwd=full, env=base_env)
+        sync = os.path.join(plug, "hooks", "agentlib.py")
+        r = run([PY, sync, "--check"], cwd=proj2, env=base_env)
+        check("harness render --check reports stale", r.returncode == 1 and "stale" in r.stdout, r.stdout + r.stderr)
+        r = run([PY, sync], cwd=proj2, env=base_env)
         t1 = open(os.path.join(codex_mirrors, "sources-researcher.toml")).read()
         t2 = open(os.path.join(codex_mirrors, "final-writer.toml")).read()
         src1 = open(os.path.join(agents, "sources-researcher.toml")).read()
-        check("sync --models renders Codex mirrors (name role + tier comment overrides), source untouched",
+        check("harness render renders Codex mirrors (name role + tier comment overrides), source untouched",
               r.returncode == 0 and 'model = "claude-haiku-4-5"' in t1 and 'model_reasoning_effort = "low"' in t1
               and 'model = "claude-opus-5"' in t2 and "Find sources." in t1 and t1.startswith("# tksfw:mirror")
               and 'model = "stale"' in src1, r.stdout + r.stderr + t1 + t2)
-        md = os.path.join(full, ".claude", "agents", "sources-researcher.md")
+        md = os.path.join(proj2, ".claude", "agents", "sources-researcher.md")
         m = open(md).read() if os.path.isfile(md) else ""
-        check("sync --models writes Claude mirror with model/effort/tools",
+        check("harness render writes Claude mirror with model/effort/tools",
               "model: claude-haiku-4-5" in m and "effort: low" in m and "tools: Read" in m and "tksfw:mirror" in m and "Find sources." in m, m)
-        r = run([PY, sync, "--models", "--check"], cwd=full, env=base_env)
-        check("sync --models idempotent", r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stdout)
-        with open(os.path.join(full, ".claude", "agents", "manual.md"), "w") as fh:
+        r = run([PY, sync, "--check"], cwd=proj2, env=base_env)
+        check("harness render idempotent", r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stdout)
+        with open(os.path.join(proj2, ".claude", "agents", "manual.md"), "w") as fh:
             fh.write("---\nname: manual\ndescription: x\n---\nhand made\n")
-        r = run([PY, sync, "--models", "--routing", "openrouter"], cwd=full, env=base_env)
+        r = run([PY, sync, "--routing", "openrouter"], cwd=proj2, env=base_env)
         t1 = open(os.path.join(codex_mirrors, "sources-researcher.toml")).read()
-        check("sync --models --routing switches table", 'model = "google/gemini-flash-latest"' in t1 and os.path.isfile(os.path.join(full, ".claude", "agents", "manual.md")), r.stdout + t1)
-        mt = os.path.join(full, ".tksfw", "config.toml")
-        mt_text = open(mt, encoding="utf-8").read().replace('codex_agent_files = "inline"', 'codex_agent_files = "strip"')
+        check("harness render --routing switches table", 'model = "google/gemini-flash-latest"' in t1 and os.path.isfile(os.path.join(proj2, ".claude", "agents", "manual.md")), r.stdout + t1)
+        mt = os.path.join(proj2, ".tksfw", "config.toml")
+        mt_text = open(mt, encoding="utf-8").read() + 'codex_agent_files = "strip"\n'
         with open(mt, "w", encoding="utf-8") as fh:
             fh.write(mt_text)
-        r = run([PY, sync, "--models"], cwd=full, env=base_env)
+        r = run([PY, sync], cwd=proj2, env=base_env)
         t1 = open(os.path.join(codex_mirrors, "sources-researcher.toml")).read()
-        check("sync --models strip: Codex mirror has no model lines",
+        check("harness render strip: Codex mirror has no model lines",
               "model" not in t1.replace("developer_instructions", "").replace("# tksfw:mirror", "") and "Find sources." in t1, t1)
         os.remove(os.path.join(agents, "final-writer.toml"))
-        r = run([PY, sync, "--models"], cwd=full, env=base_env)
-        check("sync --models removes orphan mirrors (both harnesses)",
-              not os.path.exists(os.path.join(full, ".claude", "agents", "final-writer.md"))
+        r = run([PY, sync], cwd=proj2, env=base_env)
+        check("harness render removes orphan mirrors (both harnesses)",
+              not os.path.exists(os.path.join(proj2, ".claude", "agents", "final-writer.md"))
               and not os.path.exists(os.path.join(codex_mirrors, "final-writer.toml")) and "removed" in r.stdout, r.stdout)
 
         # 9 — define-agent: skill suite, hook block on write, sync refuses invalid file
-        r = run([PY, os.path.join(REPO, "template", ".agents", "skills", "define-agent", "tests", "run_tests.py")])
+        r = run([PY, os.path.join(REPO, "plugin-src", "tksfw", "skills", "define-agent", "tests", "run_tests.py")])
         check("define-agent suite", r.returncode == 0 and "cases passed" in r.stdout, r.stdout[-400:] + r.stderr[-300:])
         check("define-agent bundled in plugin with validator",
               os.path.isfile(os.path.join(plug, "skills", "define-agent", "assets", "validate_agent.py"))
               and os.path.isfile(os.path.join(plug, "skills", "define-agent", "references", "naming.md")))
-        hooks_dir = os.path.join(full, ".agents", "hooks")
-        sess = json.dumps({"session_id": "s9", "turn_id": "t9", "source": "startup", "cwd": full})
-        run([PY, os.path.join(hooks_dir, "inject_state.py")], cwd=full, env=base_env, inp=sess)       # baseline
+        hooks_dir = os.path.join(plug, "hooks")
+        sess = json.dumps({"session_id": "s9", "turn_id": "t9", "source": "startup", "cwd": proj2})
+        run([PY, os.path.join(hooks_dir, "inject_state.py")], cwd=proj2, env=base_env, inp=sess)       # baseline
         with open(os.path.join(agents, "atlas.toml"), "w") as fh:
             fh.write('name = "atlas"\ndescription = "Use PROACTIVELY when anything."\ndeveloper_instructions = "do stuff"\n')
         post = json.dumps({"session_id": "s9", "turn_id": "t9", "hook_event_name": "PostToolUse", "tool_name": "apply_patch",
-                           "tool_use_id": "u9", "cwd": full, "tool_input": {}})
-        r = run([PY, os.path.join(hooks_dir, "track_edits.py")], cwd=full, env=base_env, inp=post)
+                           "tool_use_id": "u9", "cwd": proj2, "tool_input": {}})
+        r = run([PY, os.path.join(hooks_dir, "track_edits.py")], cwd=proj2, env=base_env, inp=post)
         check("track_edits blocks a non-conforming agent file (exit 2, define-agent pointer)",
               r.returncode == 2 and "Agent definition validation FAILED" in r.stderr and "define-agent" in r.stderr
               and "not in the vocabulary" in r.stderr, f"rc={r.returncode} {r.stdout[-200:]} {r.stderr[-400:]}")
-        r = run([PY, sync, "--models"], cwd=full, env=base_env)
-        check("sync --models refuses to render an invalid agent file",
+        r = run([PY, sync], cwd=proj2, env=base_env)
+        check("harness render refuses to render an invalid agent file",
               r.returncode == 1 and "conflict" in r.stdout and "atlas" in r.stdout
-              and not os.path.exists(os.path.join(full, ".claude", "agents", "atlas.md"))
+              and not os.path.exists(os.path.join(proj2, ".claude", "agents", "atlas.md"))
               and not os.path.exists(os.path.join(codex_mirrors, "atlas.toml")), r.stdout)
         os.remove(os.path.join(agents, "atlas.toml"))
         with open(os.path.join(agents, "pricing-reviewer.toml"), "w") as fh:
             fh.write('name = "pricing-reviewer"\ndescription = "MUST BE USED for reviewing pricing tables."\nsandbox_mode = "read-only"\n'
                      'developer_instructions = "Review deliverables/pricing/*.md; return findings with acceptance criteria."\n')
-        agents_md = open(os.path.join(full, "AGENTS.md"), encoding="utf-8").read()
-        r = run([PY, os.path.join(hooks_dir, "track_edits.py")], cwd=full, env=base_env, inp=post)
+        agents_md = open(os.path.join(proj2, "AGENTS.md"), encoding="utf-8").read()
+        r = run([PY, os.path.join(hooks_dir, "track_edits.py")], cwd=proj2, env=base_env, inp=post)
         check("track_edits accepts a conforming agent file", r.returncode == 0, f"rc={r.returncode} {r.stderr[-400:]}")
         cm = os.path.join(codex_mirrors, "pricing-reviewer.toml")
-        am = os.path.join(full, ".claude", "agents", "pricing-reviewer.md")
+        am = os.path.join(proj2, ".claude", "agents", "pricing-reviewer.md")
         check("track_edits renders both mirrors after a validated write",
               os.path.isfile(cm) and os.path.isfile(am) and open(cm).read().startswith("# tksfw:mirror")
               and 'model = ' not in open(cm).read()          # config.toml is in strip mode at this point
@@ -372,12 +419,12 @@ def main():
         probe3 = ("import sys; sys.path.insert(0, %r); import hooklib as H; "
                   "print(H.classify('.codex/agents/pricing-reviewer.toml'), H.classify('.claude/agents/pricing-reviewer.md'), "
                   "H.classify('.agents/agents/pricing-reviewer.toml'))") % hooks_dir
-        r = run([PY, "-c", probe3], cwd=full, env=base_env)
+        r = run([PY, "-c", probe3], cwd=proj2, env=base_env)
         check("mirrors are not watched; the source is a framework edit", r.stdout.strip() == "None None framework", r.stdout + r.stderr)
         os.remove(os.path.join(agents, "pricing-reviewer.toml"))
-        r = run([PY, os.path.join(hooks_dir, "track_edits.py")], cwd=full, env=base_env, inp=post)
+        r = run([PY, os.path.join(hooks_dir, "track_edits.py")], cwd=proj2, env=base_env, inp=post)
         check("deleting the source prunes both mirrors", r.returncode == 0 and not os.path.exists(cm) and not os.path.exists(am), r.stdout + r.stderr)
-        # plugin mode: the hook bundle renders mirrors into the plugin-mode project
+        # the hook bundle renders mirrors into the project
         os.makedirs(os.path.join(proj, ".agents", "agents"), exist_ok=True)
         penv = base_env | {"CLAUDE_PLUGIN_ROOT": plug}
         run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=proj, env=penv,
@@ -388,7 +435,7 @@ def main():
         r = run([PY, os.path.join(plug, "hooks", "track_edits.py")], cwd=proj, env=penv,
                 inp=json.dumps({"session_id": "p9", "turn_id": "t", "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_use_id": "u", "cwd": proj, "tool_input": {}}))
         pcm = os.path.join(proj, ".codex", "agents", "data-fetcher.toml")
-        check("plugin mode: hook renders agent mirrors into the project",
+        check("plugin: hook renders agent mirrors into the project",
               r.returncode == 0 and os.path.isfile(pcm) and 'model = "claude-haiku-4-5"' in open(pcm).read()   # fetcher → research tier
               and os.path.isfile(os.path.join(proj, ".claude", "agents", "data-fetcher.md")),
               f"rc={r.returncode} exists={os.path.isfile(pcm)} content={open(pcm).read()[:300] if os.path.isfile(pcm) else ''} out={r.stdout[-300:]} err={r.stderr[-300:]} "
@@ -407,7 +454,7 @@ def main():
             r = run([PY, os.path.join(plug, "hooks", script)], cwd=junk, env=penv, inp=json.dumps(inp))
             check(f"unarmed folder: {script} exits 0 silently", r.returncode == 0 and r.stdout.strip() == "" and r.stderr.strip() == "", r.stdout + r.stderr)
         check("unarmed folder: nothing was created", sorted(os.listdir(junk)) == [] and sorted(os.listdir(os.path.dirname(junk))) == ["deeper"])
-        # disarm the plugin-mode project
+        # disarm the project
         r = run([PY, os.path.join(work, "tools", "new_project.py"), proj, "--disable"])
         check("new_project.py --disable writes enabled=false", r.returncode == 0 and json.load(open(os.path.join(proj, ".tksfw", ".tksfw.json")))["enabled"] is False, r.stdout + r.stderr)
         shutil.rmtree(os.path.join(proj, ".tksfw", "workarea", ".hook-state"), ignore_errors=True)
@@ -422,16 +469,11 @@ def main():
         r2 = run([PY, os.path.join(plug, "hooks", "route_model.py")], cwd=proj, env=penv,
                  inp=json.dumps({"session_id": "d", "turn_id": "t", "hook_event_name": "PreToolUse", "tool_name": "spawn_agent", "tool_input": {"agent_type": "x-planner"}, "cwd": proj}))
         check("re-enabled project: routing active again", r.returncode == 0 and '"model": "claude-opus-5"' in r2.stdout, r.stdout + r2.stdout)
-        # yield: plugin instance in a full-mode project
         probe = ("import sys; sys.path.insert(0, %r); import hooklib as H; print(H.armed())")
-        r = run([PY, "-c", probe % os.path.join(plug, "hooks")], cwd=full, env=penv)
-        r2 = run([PY, "-c", probe % os.path.join(full, ".agents", "hooks")], cwd=full, env=base_env)
-        check("full-mode project: plugin instance yields, in-project instance armed",
-              "yield" in r.stdout and r2.stdout.startswith("(True"), r.stdout + r2.stdout)
-        mpath = os.path.join(full, ".tksfw", ".tksfw.json")
+        mpath = os.path.join(proj2, ".tksfw", ".tksfw.json")
         os.rename(mpath, mpath + ".bak")
-        r = run([PY, "-c", probe % os.path.join(full, ".agents", "hooks")], cwd=full, env=base_env)
-        check("legacy in-project layout without manifest stays armed", r.stdout.startswith("(True") and "legacy" in r.stdout, r.stdout)
+        r = run([PY, "-c", probe % os.path.join(plug, "hooks")], cwd=proj2, env=penv)
+        check("a project without a manifest is not armed", r.stdout.startswith("(False"), r.stdout)
         os.rename(mpath + ".bak", mpath)
         # version skew warning
         m = json.load(open(os.path.join(proj, ".tksfw", ".tksfw.json")))
@@ -447,16 +489,15 @@ def main():
               os.path.isfile(os.path.join(init, "SKILL.md")) and os.path.isfile(os.path.join(init, "assets", "new_project.py"))
               and os.path.isfile(os.path.join(init, "assets", "template", "AGENTS.md"))
               and os.path.isfile(os.path.join(init, "assets", "template", ".tksfw", "config.toml"))
-              and open(os.path.join(init, "assets", "VERSION")).read().strip() == open(os.path.join(REPO, "VERSION")).read().strip()
-              and not os.path.exists(os.path.join(init, "assets", "template", ".agents", "skills", "yaml-log-entry", "tests")))
+              and open(os.path.join(init, "assets", "VERSION")).read().strip() == open(os.path.join(REPO, "VERSION")).read().strip())
         check("bootstrap stanzas bundled",
               all(os.path.isfile(os.path.join(plug, "bootstrap", f)) for f in ("AGENTS.global.md", "CLAUDE.global.md"))
               and ".tksfw/.tksfw.json" in open(os.path.join(plug, "bootstrap", "AGENTS.global.md")).read())
         np2 = os.path.join(tmp, "from-plugin")
-        r = run([PY, os.path.join(init, "assets", "new_project.py"), np2, "--plugin-mode"])
+        r = run([PY, os.path.join(init, "assets", "new_project.py"), np2])
         seed_agents(np2)
         mf = os.path.join(np2, ".tksfw", ".tksfw.json")
-        check("project created from the plugin bundle (plugin mode, armed)",
+        check("project created from the plugin bundle (armed)",
               r.returncode == 0 and os.path.isfile(os.path.join(np2, "AGENTS.md")) and os.path.isfile(mf)
               and json.load(open(mf))["enabled"] is True and json.load(open(mf))["version"] == open(os.path.join(REPO, "VERSION")).read().strip()
               and not os.path.exists(os.path.join(np2, ".agents", "hooks")), r.stdout + r.stderr)
@@ -467,27 +508,20 @@ def main():
         r2 = run([PY, os.path.join(init, "assets", "new_project.py"), np2, "--update"])
         check("bundle installer: --disable then --update keeps enabled=false",
               r.returncode == 0 and r2.returncode == 0 and json.load(open(mf))["enabled"] is False, r.stdout + r2.stdout + r2.stderr)
-        np3 = os.path.join(tmp, "from-plugin-full")
-        r = run([PY, os.path.join(init, "assets", "new_project.py"), np3, "--no-sync"])
-        check("bundle installer: self-contained project carries hooks and skills",
-              r.returncode == 0 and os.path.isfile(os.path.join(np3, ".agents", "hooks", "hooks.json"))
-              and os.path.isfile(os.path.join(np3, ".agents", "skills", "define-agent", "SKILL.md")), r.stdout + r.stderr)
-
         # 12 — delegate-work + delegation enforcement
-        r = run([PY, os.path.join(REPO, "template", ".agents", "skills", "delegate-work", "tests", "run_tests.py")])
+        r = run([PY, os.path.join(REPO, "plugin-src", "tksfw", "skills", "delegate-work", "tests", "run_tests.py")])
         check("delegate-work skill tests pass", r.returncode == 0 and "ALL PASSED" in r.stdout, r.stdout[-400:] + r.stderr[-400:])
         agents_md = open(os.path.join(REPO, "template", "AGENTS.md"), encoding="utf-8").read()
         check("AGENTS.md keeps the decision rules and points to delegate-work",
               "delegate-work" in agents_md and "NEVER run more than 4 parallel agents" in agents_md
-              and "cannot spawn further subagents" in agents_md and "Use git worktrees for stricter isolation" not in agents_md
-              and "sync_harness.py --models" not in agents_md)
+              and "cannot spawn further subagents" in agents_md and "Use git worktrees for stricter isolation" not in agents_md)
         hooks_json = json.load(open(os.path.join(plug, "hooks", "hooks.json")))
         check("SubagentStart/SubagentStop hooks bundled and rewritten",
               all(ev in hooks_json["hooks"] for ev in ("SubagentStart", "SubagentStop"))
               and "${CLAUDE_PLUGIN_ROOT}/hooks/subagent_track.py" in hooks_json["hooks"]["SubagentStart"][0]["hooks"][0]["command"])
         # nested spawn denied
         dproj = os.path.join(tmp, "deleg")
-        run([PY, os.path.join(work, "tools", "new_project.py"), dproj, "--plugin-mode"])
+        run([PY, os.path.join(work, "tools", "new_project.py"), dproj])
         seed_agents(dproj)
         spawn = lambda extra={}: json.dumps({"session_id": "d", "turn_id": "t9", "hook_event_name": "PreToolUse", "tool_name": "spawn_agent",
                                               "tool_input": {"agent_type": "sources-researcher"}, "cwd": dproj, **extra})
@@ -530,7 +564,7 @@ def main():
         check("tasks.md reference bundled with grammar and pairs table",
               os.path.isfile(ref) and "`REVIEW` | `PASS`" in open(ref).read() and "WAITING-FOR" in open(ref).read())
         pproj = os.path.join(tmp, "plan")
-        run([PY, os.path.join(work, "tools", "new_project.py"), pproj, "--plugin-mode"])
+        run([PY, os.path.join(work, "tools", "new_project.py"), pproj])
         tmd = os.path.join(pproj, ".tksfw", "workarea", "tasks.md")
         post = lambda: run([PY, os.path.join(plug, "hooks", "track_edits.py")], cwd=pproj, env=penv,
                            inp=json.dumps({"session_id": "p", "turn_id": "t", "hook_event_name": "PostToolUse", "tool_name": "Write",
@@ -564,7 +598,7 @@ def main():
 
         # 14 — parallel sessions
         sproj = os.path.join(tmp, "sessions")
-        run([PY, os.path.join(work, "tools", "new_project.py"), sproj, "--plugin-mode"])
+        run([PY, os.path.join(work, "tools", "new_project.py"), sproj])
         seed_agents(sproj)
         senv = penv | {"TKSFW_USER": "carlos"}
         wa = os.path.join(sproj, ".tksfw", "workarea")
@@ -642,7 +676,7 @@ def main():
         r = hook("track_edits.py", "SB", "b2", {"prompt": "hi"}, args=["--phase", "prompt"])
         # decisions: append-only shards; status via DECISION events
         decA = os.path.join(wa, f"decisions.{tA}.yaml")
-        good_dec = open(os.path.join(REPO, "template", ".agents", "skills", "yaml-log-entry", "tests", "fixtures", "good_decisions.yaml")).read()
+        good_dec = open(os.path.join(REPO, "plugin-src", "tksfw", "skills", "yaml-log-entry", "tests", "fixtures", "good_decisions.yaml")).read()
         def dec_entry(eid, owner, user):
             return good_dec.replace("Tstdec01", eid).replace('    LastUpdate: "2026-07-21 10:00:00"\n', f'    LastUpdate: "2026-07-21 10:00:00"\n    OwnerSessionId: {owner}\n    OwnerSessionUserName: {user}\n').replace("Status: ACCEPTED", "Status: OPEN")
         open(decA, "w").write(dec_entry("Dddd1111", tA, "carlos"))
@@ -758,13 +792,13 @@ def main():
         kproj = os.path.join(tmp, "ksproj")
         os.makedirs(kproj)
         r = run([PY, ks, "project", "init"], cwd=kproj, env=kenv)
-        check("ks project init (plugin mode by default)", r.returncode == 0 and os.path.isfile(os.path.join(kproj, ".tksfw", ".tksfw.json")) and not os.path.exists(os.path.join(kproj, ".agents", "hooks")), r.stdout + r.stderr)
+        check("ks project init", r.returncode == 0 and os.path.isfile(os.path.join(kproj, ".tksfw", ".tksfw.json")) and not os.path.exists(os.path.join(kproj, ".agents", "hooks")), r.stdout + r.stderr)
         r = run([PY, ks, "project", "status"], cwd=kproj, env=kenv)
-        check("ks project status", r.returncode == 0 and "ARMED" in r.stdout and re.search(r"mode\s+plugin", r.stdout) and "drift" in r.stdout and "STATUS" in r.stdout and "ks " in r.stdout.splitlines()[0], r.stdout + r.stderr)
+        check("ks project status", r.returncode == 0 and "ARMED" in r.stdout and re.search(r"hooks\s+from the plugin", r.stdout) and "drift" in r.stdout and "STATUS" in r.stdout and "ks " in r.stdout.splitlines()[0], r.stdout + r.stderr)
         r = run([PY, ks, "project", "status", "--plain"], cwd=proj, env=kenv)
         check("ks project status --plain: records, no header", r.returncode == 0 and r.stdout.startswith("project ") and "STATUS" not in r.stdout and "\033[" not in r.stdout, r.stdout[:300])
         r = run([PY, ks, "project", "status", "--json"], cwd=proj, env=kenv)
-        check("ks project status --json", r.returncode == 0 and json.loads(r.stdout)["armed"] is True and json.loads(r.stdout)["mode"] == "plugin", r.stdout[:300])
+        check("ks project status --json", r.returncode == 0 and json.loads(r.stdout)["armed"] is True, r.stdout[:300])
         r = run([PY, ks, "project", "status", "--color"], cwd=proj, env=kenv)
         r2 = run([PY, ks, "project", "status", "--color"], cwd=proj, env=kenv | {"NO_COLOR": "1"})
         check("--color forces ANSI even when piped; NO_COLOR is not needed for pipes (no escapes without --color)", "\033[" in r.stdout and "\033[" not in run([PY, ks, "project", "status"], cwd=proj, env=kenv).stdout, r.stdout[:200])
@@ -1099,7 +1133,7 @@ def main():
         # [state] limits honoured
         mt = os.path.join(dgp, ".tksfw", "config.toml")
         open(mt, "a").write("\n")
-        txt = open(mt).read().replace("issues = 10", "issues = 1")
+        txt = open(mt).read() + "[state]\nissues = 1\n"
         open(mt, "w").write(txt)
         r = run([PY, ks, "ledger", "digest"], cwd=dgp, env=kenv)
         check("[state] limits honoured (issues = 1 → '… 1 more')", "… 1 more" in r.stdout.split("Open issues")[1].split("###")[0], r.stdout)
@@ -1178,12 +1212,11 @@ def main():
         check("AGENTS.md has the Human in the Loop section with the default and the Worker rule",
               "### Human in the Loop" in agents_md and "`Impact ≥ HIGH` **or** `Reversibility ≥ HARD`" in agents_md and "Workers never accept" in agents_md and "§ Human in the Loop" in agents_md)
 
-        # .claude/settings.json (2.6.0): Claude Code twin of the Codex permission profile, in both modes
-        for _mode, _proj in (("plugin", ip_probe := os.path.join(tmp, "clprobe")), ("full", os.path.join(tmp, "clprobe_full"))):
-            run([PY, ks, "project", "init", _proj] + (["--full"] if _mode == "full" else []), cwd=tmp, env=kenv)
-            cs = json.load(open(os.path.join(_proj, ".claude", "settings.json")))
-            check(f".claude/settings.json installed in {_mode} mode with the deny rules" + (" and hooks (sync_harness kept the other keys)" if _mode == "full" else ""),
-                  cs["permissions"]["deny"] == ["Read(./_archive/**)", "Read(./_backup/**)"] and (_mode == "plugin" or cs.get("hooks")), json.dumps(cs)[:300])
+        # .claude/settings.json (2.6.0): Claude Code twin of the Codex permission profile
+        _proj = os.path.join(tmp, "clprobe")
+        run([PY, ks, "project", "init", _proj], cwd=tmp, env=kenv)
+        cs = json.load(open(os.path.join(_proj, ".claude", "settings.json")))
+        check(".claude/settings.json installed with the deny rules", cs["permissions"]["deny"] == ["Read(./_archive/**)", "Read(./_backup/**)"], json.dumps(cs)[:300])
 
         # .codex/config.toml (2.5.1): permission-profile syntax Codex 0.15x accepts — no bare relative keys
         import tomllib as _tl2
@@ -1197,11 +1230,11 @@ def main():
         # 23 — install log and post-init guidance
         ip = os.path.join(tmp, "instp")
         r = run([PY, ks, "project", "init", ip], cwd=tmp, env=kenv)
-        check("post-init: 'Recorded: install of v…' and plugin-mode next steps (no re-trust, ks doctor)",
+        check("post-init: 'Recorded: install of v…' and next steps (no re-trust, ks doctor)",
               re.search(r"INIT\s+\d+\.\d+\.\d+", r.stdout) and "recorded in .tksfw/.tksfw.json" in r.stdout and "nothing to write by hand" in r.stdout and "NEXT STEPS" in r.stdout
               and "nothing to re-trust per project" in r.stdout and "Record the install/update" not in r.stdout, r.stdout)
         man = json.load(open(os.path.join(ip, ".tksfw", ".tksfw.json")))
-        check("manifest installs[0] = init/plugin with operator and version", man["installs"][0]["action"] == "init" and man["installs"][0]["mode"] == "plugin"
+        check("manifest installs[0] = init with operator and version", man["installs"][0]["action"] == "init"
               and man["installs"][0]["version"] == open(os.path.join(REPO, "VERSION")).read().strip() and man["installs"][0]["operator"], str(man.get("installs")))
         r = run([PY, os.path.join(plug, "hooks", "inject_state.py")], cwd=ip, env=kenv, inp=json.dumps({"session_id": "SI", "turn_id": "i1", "source": "startup", "cwd": ip}))
         ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -1227,9 +1260,8 @@ def main():
         r = run([PY, ks, "project", "update", ip, "--force"], cwd=tmp, env=kenv)      # the test session above is still "active"
         man = json.load(open(os.path.join(ip, ".tksfw", ".tksfw.json")))
         check("project update appends installs[1] = update and says 'Recorded: update of v…'", len(man["installs"]) == 2 and man["installs"][1]["action"] == "update" and re.search(r"UPDATE\s+\d+\.\d+\.\d+", r.stdout) and "recorded in .tksfw/.tksfw.json" in r.stdout, r.stdout[-300:])
-        fp2 = os.path.join(tmp, "instfull")
-        r = run([PY, ks, "project", "init", fp2, "--full"], cwd=tmp, env=kenv)
-        check("post-init in full mode: /hooks trust + retrust --ack steps", "/hooks and trust the project's hooks" in r.stdout and "ks harness retrust --ack" in r.stdout, r.stdout[-600:])
+        r = run([PY, ks, "project", "init", os.path.join(tmp, "instfull"), "--full"], cwd=tmp, env=kenv)
+        check("ks project init refuses unknown options (the old --full included)", r.returncode != 0 and "unknown option --full" in r.stderr and not os.path.exists(os.path.join(tmp, "instfull")), r.stdout + r.stderr)
 
         # 24 — config.toml, routing tables, ks routing list, ks help
         cp3 = os.path.join(tmp, "cfg3")
@@ -1242,7 +1274,7 @@ def main():
               and "google/gemini-flash-latest" in r.stdout and "anthropic/claude-opus-latest" in r.stdout and "match codex_model_provider=ibm" in r.stdout, r.stdout)
         rp = run([PY, ks, "routing", "list", "--plain"], cwd=cp3, env=kenv)
         check("ks routing list --plain: one record per table", rp.stdout.count("\ntable ") + rp.stdout.startswith("table ") == 5 and "flags=default" in rp.stdout and "research=claude-haiku-4-5:low" in rp.stdout, rp.stdout[:300])
-        bad = open(os.path.join(cp3, ".tksfw", "config.toml")).read().replace('default_routing = "ibm-anthropic-cc"', 'default_routing = "nope"')
+        bad = open(os.path.join(cp3, ".tksfw", "config.toml")).read() + 'default_routing = "nope"\n'
         open(os.path.join(cp3, ".agents", "config.toml.bad"), "w").write(bad)
         r = run([PY, os.path.join(plug, "hooks", "route_model.py"), "--check"], cwd=cp3, env=kenv | {"TKSFW_MODELS_FILE": os.path.join(cp3, ".agents", "config.toml.bad")})
         check("routing check rejects a default_routing that names no table", r.returncode != 0 and "default_routing = 'nope' names no" in r.stdout, r.stdout)
@@ -1260,14 +1292,17 @@ def main():
         # (a real pre-3.0.0 project: everything still in .agents/)
         shutil.move(os.path.join(cp3, ".tksfw", "workarea"), os.path.join(cp3, ".agents", "workarea"))
         os.replace(os.path.join(cp3, ".tksfw", ".tksfw.json"), os.path.join(cp3, ".agents", ".tksfw.json"))
-        os.replace(os.path.join(cp3, ".tksfw", "config.toml"), os.path.join(cp3, ".agents", "models.toml"))
+        os.remove(os.path.join(cp3, ".tksfw", "config.toml"))
+        with open(os.path.join(cp3, ".agents", "models.toml"), "w") as fh:            # they held a complete copy
+            fh.write('selected = "ibm-anthropic-cc"\n' + open(os.path.join(plug, "config.defaults.toml")).read())
         os.rmdir(os.path.join(cp3, ".tksfw"))
         r = run([PY, ks, "routing", "show"], cwd=cp3, env=kenv)
         check("legacy .agents/models.toml is still read", re.search(r"ROUTING\s+ibm-anthropic-cc", r.stdout) and "models.toml" in r.stdout, r.stdout)
         r = run([PY, ks, "project", "update", cp3, "--force"], cwd=tmp, env=kenv)
         check("ks project update renames models.toml → config.toml keeping the operator's content (pin survives)",
               re.search(r"renamed\s+\.agents/models\.toml → \.tksfw/config\.toml", r.stdout) and os.path.isfile(os.path.join(cp3, ".tksfw", "config.toml"))
-              and not os.path.exists(os.path.join(cp3, ".agents", "models.toml")) and 'selected = "ibm-anthropic-cc"' in open(os.path.join(cp3, ".tksfw", "config.toml")).read(), r.stdout)
+              and not os.path.exists(os.path.join(cp3, ".agents", "models.toml")) and 'selected = "ibm-anthropic-cc"' in open(os.path.join(cp3, ".tksfw", "config.toml")).read()
+              and "holds a complete copy" in r.stdout, r.stdout)
         r = run([PY, ks, "help"], cwd=cp3, env=kenv)
         r2 = run([PY, ks, "help", "routing"], cwd=cp3, env=kenv)
         r3 = run([PY, ks, "ledger", "--help"], cwd=cp3, env=kenv)
@@ -1302,11 +1337,11 @@ def main():
         check("routing use writes the Claude Code alias map (ANTHROPIC_DEFAULT_*_MODEL) for third-party ids",
               envm == {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "gpt-5.6-luna[1m]", "ANTHROPIC_DEFAULT_SONNET_MODEL": "gpt-5.6-terra[1m]", "ANTHROPIC_DEFAULT_OPUS_MODEL": "gpt-5.6-sol[1m]"}
               and "aliases haiku→gpt-5.6-luna[1m]" in r.stdout, json.dumps(envm) + r.stdout[-400:])
-        # agent mirrors re-rendered on routing use (plugin mode) with the full routed id in Claude frontmatter
+        # agent mirrors re-rendered on routing use with the full routed id in Claude frontmatter
         open(os.path.join(mp5, ".agents", "agents", "cv-writer.toml"), "w").write('name = "cv-writer"\ndescription = "MUST BE USED for writing CVs."\ndeveloper_instructions = "Write."\n')
         r = run([PY, ks, "routing", "use", "ibm-anthropic-cc", "--force"], cwd=mp5, env=kenv)
         cm = os.path.join(mp5, ".claude", "agents", "cv-writer.md")
-        check("routing use re-renders agent mirrors in plugin mode; Claude frontmatter carries the routed id",
+        check("routing use re-renders agent mirrors; Claude frontmatter carries the routed id",
               os.path.isfile(cm) and "model: claude-sonnet-5[1m]" in open(cm).read() and "agent mirrors re-rendered" in r.stdout, r.stdout[-300:] + (open(cm).read() if os.path.isfile(cm) else ""))
         r = run([PY, ks, "routing", "use", "ibm-openai-cc", "--force"], cwd=mp5, env=kenv)
         _tl3.loads(cc)
@@ -1492,11 +1527,25 @@ def main():
         out = json.loads(r.stdout) if r.stdout.strip() else {}
         ctx = out.get("hookSpecificOutput", {}).get("additionalContext", "")
         check("check_tools.py reports missing npx and key (advisory, exit 0)",
-              r.returncode == 0 and "npx" in ctx and "PERPLEXITY_API_KEY" in ctx and os.path.isdir(os.path.join(proj, ".playwright")), r.stdout + r.stderr)
-        r = run([PY, ct], cwd=proj, env={"PERPLEXITY_API_KEY": "x", "PLAYWRIGHT_BROWSERS_PATH": os.path.join(tmp, "pw")},
+              r.returncode == 0 and "npx" in ctx and "PERPLEXITY_API_KEY" in ctx and not os.path.exists(os.path.join(proj, ".playwright")), r.stdout + r.stderr)
+        away = os.path.join(tmp, "unrelated")
+        os.makedirs(away)
+        off = os.path.join(tmp, "toolsoff")
+        run([PY, os.path.join(work, "tools", "new_project.py"), off])
+        run([PY, os.path.join(work, "tools", "new_project.py"), off, "--disable"])
+        for where, d in (("a folder without a manifest", away), ("a disabled project", off)):
+            before = sorted(os.listdir(d))
+            r = run([PY, ct], cwd=d, env={"PATH": "/nonexistent", "PERPLEXITY_API_KEY": ""}, inp=json.dumps({"session_id": "s", "turn_id": "t", "source": "startup", "cwd": d}))
+            check(f"check_tools.py: silent and writes nothing in {where}", r.returncode == 0 and r.stdout == "" and sorted(os.listdir(d)) == before, r.stdout + r.stderr)
+        fbin = os.path.join(tmp, "fakebin")
+        os.makedirs(fbin)
+        open(os.path.join(fbin, "npx"), "w").write("#!/bin/sh\n")
+        os.chmod(os.path.join(fbin, "npx"), 0o755)
+        npath = fbin + os.pathsep + os.environ.get("PATH", "")
+        r = run([PY, ct], cwd=proj, env={"PATH": npath, "PERPLEXITY_API_KEY": "x", "PLAYWRIGHT_BROWSERS_PATH": os.path.join(tmp, "pw")},
                 inp=json.dumps({"session_id": "s", "prompt_id": "p", "source": "startup", "cwd": proj}))
         os.makedirs(os.path.join(tmp, "pw", "chromium-1"), exist_ok=True)
-        r2 = run([PY, ct], cwd=proj, env={"PERPLEXITY_API_KEY": "x", "PLAYWRIGHT_BROWSERS_PATH": os.path.join(tmp, "pw")},
+        r2 = run([PY, ct], cwd=proj, env={"PATH": npath, "PERPLEXITY_API_KEY": "x", "PLAYWRIGHT_BROWSERS_PATH": os.path.join(tmp, "pw")},
                  inp=json.dumps({"session_id": "s", "prompt_id": "p", "source": "startup", "cwd": proj}))
         check("check_tools.py: browsers missing → warning; all present → silent",
               "Playwright browser" in r.stdout and r2.returncode == 0 and r2.stdout.strip() == "", r.stdout + "|" + r2.stdout)
@@ -1572,7 +1621,7 @@ def main():
         check("arguments (tier 1) win over the config for the key they name", json.loads(r.stdout)["layers"][1]["path"] == "KS_SPEC.md" and json.loads(r.stdout)["layers"][1]["source"] == "args" and json.loads(r.stdout)["tier"] == "args", r.stdout[:400])
         r = run([PY, ks, "layers", "pin", "--archetype", "../outside.md"], cwd=lp, env=kenv)
         check("pin refuses a path outside the project", r.returncode != 0 and "project-relative" in r.stderr, r.stderr)
-        r = run([PY, os.path.join(plug, "skills", "tksfw-init", "assets", "new_project.py"), lp, "--update", "--no-sync"], cwd=tmp, env=kenv)
+        r = run([PY, os.path.join(plug, "skills", "tksfw-init", "assets", "new_project.py"), lp, "--update"], cwd=tmp, env=kenv)
         man = json.load(open(os.path.join(lp, ".tksfw", ".tksfw.json")))
         check("new_project --update preserves the layers stanza", r.returncode == 0 and man.get("layers") == {"spec": "docs/brief.md"}, r.stdout[-300:] + str(man.get("layers")))
         r = run([PY, ks, "project", "status"], cwd=lp, env=kenv)
@@ -1607,10 +1656,9 @@ def main():
         r = run([PY, ks, "layers", "journal"], cwd=lp, env=kenv)
         check("ks layers journal records the hashes", r.returncode == 0 and "layers journaled: KS_PROJECT.md, KS_SPEC.md" in r.stdout and os.path.isfile(os.path.join(host_state(lp), "layers.json")), r.stdout + r.stderr)
         # skill, prompts, kernel
-        check("ks-start skill bundled in the plugin and present in the template", os.path.isfile(os.path.join(plug, "skills", "ks-start", "SKILL.md")) and os.path.isfile(os.path.join(REPO, "template", ".agents", "skills", "ks-start", "SKILL.md")))
+        check("ks-start skill bundled in the plugin", os.path.isfile(os.path.join(plug, "skills", "ks-start", "SKILL.md")) and os.path.isfile(os.path.join(REPO, "plugin-src", "tksfw", "skills", "ks-start", "SKILL.md")))
         sk = open(os.path.join(plug, "skills", "ks-start", "SKILL.md"), encoding="utf-8").read()
         check("ks-start skill calls the resolver and journals, never restates the tiers as policy", "ks layers resolve --json" in sk and "ks layers journal" in sk and "Layer conflict:" in sk and sk.startswith("---\nname: ks-start"))
-        check("ks-start mirrored into .claude/skills of the full-mode project", os.path.islink(os.path.join(full, ".claude", "skills", "ks-start")) or os.path.isdir(os.path.join(full, ".claude", "skills", "ks-start")))
         check("no project-level Codex prompts in the template (Codex reads only ~/.codex/prompts; deprecated)", not os.path.isdir(os.path.join(REPO, "template", ".codex", "prompts")))
         rl = open(os.path.join(plug, "skills", "ks-reload", "SKILL.md"), encoding="utf-8").read()
         check("ks-reload skill replaces the reload prompt: names the layers, re-reads from disk, journals", rl.startswith("---\nname: ks-reload") and "KS_PROJECT.md" in rl and "KS_SPEC.md" in rl and "ks layers journal" in rl)

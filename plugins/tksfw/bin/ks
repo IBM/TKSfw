@@ -3,7 +3,7 @@
 
     ks self install | setup | version | home      put ks on PATH; one-shot user setup; version / home
     ks operator set <name> | show                 per-user ~/.config/tksfw/user.toml
-    ks project init [dir] [--full] | update [dir] | enable | disable | status | drift [--json]
+    ks project init [dir] | update [dir] | enable | disable | status | drift [--json]
     ks project reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]
     ks routing list | show | check | resolve <agent> | use <table> | use --clear
     ks hil show | set [--impact L] [--reversibility L] [--logic and|or] [--mode enforce|advisory]
@@ -11,7 +11,7 @@
     ks ledger check | find <id> [--refs] [--json] | digest [--task T] [--agent A] [--json]
               | export all|<kinds> [--out F] [--archive] [--csv DIR]
               | archive-plan [--dry-run] | archive <ledger|all> --before YYYY-MM-DD [--dry-run]
-    ks harness sync [--check] | retrust [--ack]
+    ks harness render [--check] | retrust [--ack]
     ks doctor                                     installation integrity (user-level + project)
     ks dev build | test | release <version>       repository checkout only
     ks help [<command>]                           this list, or the full guide for one command
@@ -284,7 +284,7 @@ def resolve_home(path):
 
 
 def has_layout(path, kind):
-    return os.path.isfile(os.path.join(path, *(("template", ".agents") if kind == "repo" else ()), "skills", "yaml-log-entry", "assets", "layout.py"))
+    return os.path.isfile(os.path.join(path, *(("plugin-src", "tksfw") if kind == "repo" else ()), "skills", "yaml-log-entry", "assets", "layout.py"))
 
 
 def candidate_homes():
@@ -319,8 +319,8 @@ class Home:
         if self.kind == "repo":
             self.template = os.path.join(self.path, "template")
             self.new_project = os.path.join(self.path, "tools", "new_project.py")
-            self.hooks = os.path.join(self.template, ".agents", "hooks")
-            self.skills = os.path.join(self.template, ".agents", "skills")
+            self.hooks = os.path.join(self.path, "plugin-src", "tksfw", "hooks")
+            self.skills = os.path.join(self.path, "plugin-src", "tksfw", "skills")
             self.version = open(os.path.join(self.path, "VERSION")).read().strip()
         else:
             assets = os.path.join(self.path, "skills", "tksfw-init", "assets")
@@ -375,13 +375,26 @@ class Project:
                 self.manifest = json.load(open(self.layout.manifest))
             except Exception:
                 self.manifest = {}
-        # in-project tooling (full mode) is the pinned version and wins over the home copy
-        self.hooks = os.path.join(self.root, ".agents", "hooks") if self.root and os.path.isfile(os.path.join(self.root, ".agents", "hooks", "hooks.json")) else home.hooks
-        self.skills = os.path.join(self.root, ".agents", "skills") if self.root and os.path.isdir(os.path.join(self.root, ".agents", "skills", "yaml-log-entry")) else home.skills
+        self.hooks, self.skills = home.hooks, home.skills
         self.workarea = self.layout.workarea if self.root else None
 
     def config_toml(self):
         return self.layout.config
+
+    def config(self):
+        """Configuration in force: the plugin's defaults overlaid with the project's own values."""
+        import ksconfig
+        try:
+            return ksconfig.load(self.config_toml()) or {}
+        except Exception as e:
+            die(f"{self.config_toml()}: {e}")
+
+    def config_text(self):
+        """Text of the project's configuration file, for the verbs that edit it."""
+        try:
+            return open(self.config_toml(), encoding="utf-8").read()
+        except FileNotFoundError:
+            return "schema = 1\n"
 
     def env(self):
         e = dict(os.environ)
@@ -575,7 +588,7 @@ def render_install(rep, home, rest, proj=None):
     action = rep.get("action", "update")
     ui.header(f"project {action}", project_name(proj), root)
     prev = rep.get("previous")
-    ui.section(action, ui.bold(rep["version"]) + (ui.dim(f" (was {prev})") if prev and prev != rep["version"] else "") + ui.dim(f" {ui.sym('dot')} {rep['mode']} mode"))
+    ui.section(action, ui.bold(rep["version"]) + (ui.dim(f" (was {prev})") if prev and prev != rep["version"] else ""))
     def files(items):
         items = list(items)
         return ", ".join(items[:6]) + (ui.dim(f" … +{len(items) - 6}") if len(items) > 6 else "")
@@ -595,6 +608,10 @@ def render_install(rep, home, rest, proj=None):
     if rep.get("migrated_config"):
         ui.kv("renamed", ".agents/models.toml → .tksfw/config.toml", (None, ui.dim("content kept")))
     ui.flush()
+    for f_, names in (rep.get("settings_kept") or {}).items():
+        ui.finding("warn", f"{f_}: your value stays for {', '.join(names)}", "TKSfw's own differs")
+    if rep.get("full_config"):
+        ui.finding("warn", ".tksfw/config.toml holds a complete copy from an earlier version", "each value overrides the plugin's default: delete what this project did not change")
     for m in mig.get("mentions", []):
         ui.finding("warn", m, "check by hand")
     if mig:
@@ -610,10 +627,7 @@ def render_install(rep, home, rest, proj=None):
     if action == "init":
         ui.section("next steps")
         steps = ["Launch Codex or Claude Code in this folder " + ui.dim("— Codex asks once to trust the project's .codex layer: accept")]
-        if rep["mode"] == "plugin":
-            steps.append("`ks doctor` here " + ui.dim("— 0 fail means ready; hooks run from the installed plugin, nothing to re-trust per project"))
-        else:
-            steps.append("In Codex, /hooks and trust the project's hooks, then `ks harness retrust --ack`; `ks doctor` " + ui.dim("— 0 fail means ready"))
+        steps.append("`ks doctor` here " + ui.dim("— 0 fail means ready; hooks run from the installed plugin, nothing to re-trust per project"))
         steps.append("Optional: describe the project in KS_PROJECT.md " + ui.dim("(archetype)") + " and KS_SPEC.md " + ui.dim("(project spec)"))
         steps.append("Start the run with the ks-start skill: Codex `$ks-start`, Claude Code `/tksfw:ks-start`")
         for i, st in enumerate(steps, 1):
@@ -651,7 +665,7 @@ def render_migration_plan(rep, proj):
 def render_drift(rep, proj, home):
     ui.header("project drift", project_name(proj), proj.root)
     pv, iv = rep.get("version_project"), rep.get("version_installed")
-    ui.section("drift", (ui.c("none", "g") if not rep.get("drift") else ui.c("yes", "y")) + ui.dim(f" {ui.sym('dot')} project {pv} {ui.sym('dot')} installed {iv} {ui.sym('dot')} {'plugin' if rep.get('plugin_mode') else 'full'} mode"))
+    ui.section("drift", (ui.c("none", "g") if not rep.get("drift") else ui.c("yes", "y")) + ui.dim(f" {ui.sym('dot')} project {pv} {ui.sym('dot')} installed {iv}"))
     for key, label, st in (("outdated", "outdated", ("warn", "newer in the installed version — `ks project update` refreshes them")),
                            ("edited", "edited", ("warn", "changed locally — kept by update; merge by hand")),
                            ("missing", "missing", ("fail", "should exist — `ks project update` reinstalls them"))):
@@ -659,6 +673,8 @@ def render_drift(rep, proj, home):
         if items:
             ui.kv(label, f"{len(items):>3}  " + ", ".join(items[:6]) + (ui.dim(f" … +{len(items) - 6}") if len(items) > 6 else ""), st)
     ui.kv("unchanged", f"{len(rep.get('unchanged') or []):>3}")
+    for f_, names in (rep.get("settings_kept") or {}).items():
+        ui.kv("your values", f"{f_}: {', '.join(names)}")
     if rep.get("legacy_layout"):
         ui.kv("layout", ".agents/ (pre-4.0.0)", ("warn", "`ks project migrate`"))
     if pv != iv:
@@ -693,12 +709,11 @@ def cmd_status(home, rest):
     except Exception:
         w = {}
     armed = m.get("enabled", True) is not False
-    mode = "plugin" if m.get("plugin_mode") else "full"
     pv, iv = m.get("version", "?"), home.version
     sess, n_ended, me, how = sessions_data(proj, home)
     if "--json" in rest:
         print(json.dumps({"project": proj.root, "name": project_name(proj, L), "version": pv, "installed": iv, "home": home.kind,
-                          "mode": mode, "armed": armed,
+                          "armed": armed,
                           "drift": {k: len(d.get(k, [])) for k in ("outdated", "edited", "missing", "unchanged")} if d else None,
                           "layers": [{"layer": e["layer"], "path": e["path"], "status": e["journal_status"]} for e in L],
                           "sessions": {"active": [{k: v for k, v in s_.items() if not k.startswith("_")} | {"current": bool(me and s_["token"] == me["token"])} for s_ in sess], "ended_recently": n_ended},
@@ -710,7 +725,7 @@ def cmd_status(home, rest):
     ui.section("status")
     ui.kv("version", f"{pv}  " + ui.dim(f"installed {iv} {ui.sym('dot')} {home.kind} home"),
           ("ok", "current") if pv == iv else ("warn", version_hint(pv, iv)))
-    ui.kv("mode", mode, ("on", "ARMED") if armed else ("fail", "DISARMED " + ui.dim("— ") + ui.cmd("ks project enable")))
+    ui.kv("hooks", "from the plugin", ("on", "ARMED") if armed else ("fail", "DISARMED " + ui.dim("— ") + ui.cmd("ks project enable")))
     if d:
         n = {k: len(d.get(k, [])) for k in ("outdated", "edited", "missing", "unchanged")}
         if d.get("drift"):
@@ -849,9 +864,11 @@ def cmd_project(home, args):
     sub = args[0] if args else "status"
     rest = args[1:]
     if sub == "init":
-        target = os.path.abspath(next((a for a in rest if not a.startswith("--")), os.getcwd()))
-        cmd = [PY, home.new_project, target] + ([] if "--full" in rest else ["--plugin-mode"]) + ["--json"]
-        r = run(cmd, capture=True)
+        unknown = [a for a in rest if a.startswith("--")]
+        if unknown:
+            die(f"ks project init: unknown option {unknown[0]}")
+        target = os.path.abspath(next(iter(rest), os.getcwd()))
+        r = run([PY, home.new_project, target, "--json"], capture=True)
         if r.returncode:
             sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
             sys.exit(r.returncode)
@@ -931,7 +948,7 @@ def cmd_project(home, args):
     if sub == "status":
         cmd_status(home, rest)
         return
-    die("usage: ks project init [dir] [--full] | update [dir] | migrate [dir] [--dry-run] | enable | disable | status | drift [--json] | reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]")
+    die("usage: ks project init [dir] | update [dir] | migrate [dir] [--dry-run] | enable | disable | status | drift [--json] | reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]")
 
 
 SHARD_RE = re.compile(r"^(changes|lessons|handoffs|events|decisions)\.([0-9A-Za-z]{8})\.yaml$")
@@ -1179,7 +1196,7 @@ def apply_main_model(proj, quiet=False):
         if n:
             lines.append("  " + ui.dim(f"agent mirrors re-rendered with the routed models: {n} file(s) (.claude/agents, .codex/agents)"))
         if bad:
-            lines.append("  " + ui.mark("warn") + f" agent mirrors NOT rendered for {len(bad)} source(s) — fix them (`ks harness sync --check` in full mode): " + ", ".join(x[1] for x in bad))
+            lines.append("  " + ui.mark("warn") + f" agent mirrors NOT rendered for {len(bad)} source(s) — fix them (`ks harness render --check`): " + ", ".join(x[1] for x in bad))
     if not quiet:
         rt = (cl.get("routing") or cx.get("routing") or "?")
         for l in lines:
@@ -1226,10 +1243,8 @@ def cmd_routing(home, args):
         r = run([PY, rm, "--check"], cwd=proj.root, env=proj.env(), capture=True)
         sys.exit(passthrough(r))
     if sub == "list":
-        import tomllib
         path = proj.config_toml()
-        with open(path, "rb") as fh:
-            cfg = tomllib.load(fh)
+        cfg = proj.config()
         routing = cfg.get("routing") or {}
         tiers = list((cfg.get("tiers") or {}).keys()) or ["research", "build", "judge"]
         if not routing:
@@ -1296,9 +1311,8 @@ def cmd_routing(home, args):
             table = next((a for a in args[1:] if not a.startswith("--") and a != rec["token"]), None)
             if not table:
                 die("usage: ks routing use <table> --session [token] | use --clear --session [token]")
-            text = open(proj.config_toml(), encoding="utf-8").read()
-            if not re.search(rf'^\[routing\.{re.escape(table)}\]', text, re.M):
-                die(f"no [routing.{table}] table in {proj.config_toml()} (`ks routing list`)")
+            if table not in (proj.config().get("routing") or {}):
+                die(f"no [routing.{table}] table (`ks routing list`)")
             rec["routing"] = table
             write_session(proj, rec)
             print(ui.mark("ok") + " session " + ui.ident(rec['token']) + ui.dim(f" ({rec.get('harness', '?')})") + f" {ui.sym('arrow')} " + ui.ident(table) + ui.dim(" — THIS SESSION ONLY; other sessions and the project pin are untouched"))
@@ -1324,7 +1338,7 @@ def cmd_routing(home, args):
             sys.exit(1)
         refuse_if_busy(proj, "routing use", args)
         path = proj.config_toml()
-        text = open(path, encoding="utf-8").read()
+        text = proj.config_text()
         lines = [l for l in text.splitlines(keepends=True) if not re.match(r'^\s*selected\s*=', l)]
         if "--clear" in args:
             open(path, "w", encoding="utf-8").write("".join(lines))
@@ -1334,8 +1348,8 @@ def cmd_routing(home, args):
             if len(args) < 2:
                 die("usage: ks routing use <table> | use --clear")
             table = next(a for a in args[1:] if not a.startswith("--"))
-            if not re.search(rf'^\[routing\.{re.escape(table)}\]', text, re.M):
-                die(f"no [routing.{table}] table in {path}")
+            if table not in (proj.config().get("routing") or {}):
+                die(f"no [routing.{table}] table (`ks routing list`)")
             ins = f'selected = "{table}"                # pinned by `ks routing use` (`ks routing use --clear` to unpin)\n'
             for i, l in enumerate(lines):
                 if re.match(r'^\s*schema\s*=', l):
@@ -1402,7 +1416,7 @@ def cmd_hil(home, args):
             print(ui.mark("ok") + " HIL threshold unchanged: " + ui.bold(V.hil_describe(pol)))
             sys.exit(0)
         path = proj.config_toml()
-        text = open(path, encoding="utf-8").read()
+        text = proj.config_text()
         block = ('[hil]                            # Human in the Loop threshold (AGENTS.md § Human in the Loop) — `ks hil show|set`\n'
                  f'impact = "{new["impact"]}"\n'
                  f'reversibility = "{new["reversibility"]}"\n'
@@ -1548,30 +1562,22 @@ def hook_hashes(hooks_dir):
 
 def cmd_harness(home, args):
     sub = args[0] if args else "retrust"
-    proj = Project(home, required=(sub == "sync"))
-    if sub == "sync":
-        sync = os.path.join(proj.hooks, "sync_harness.py")
-        if not os.path.isfile(sync):
-            die("plugin-mode project: nothing to sync (hooks and skills come from the plugin)")
-        r = run([PY, sync, *args[1:]], cwd=proj.root, env=proj.env(), capture=True)
+    proj = Project(home, required=(sub == "render"))
+    if sub == "render":
+        r = run([PY, os.path.join(proj.hooks, "agentlib.py"), *args[1:]], cwd=proj.root, env=proj.env(), capture=True)
         if ui.plain:
             sys.exit(passthrough(r, mark_first=False))
-        ui.header("harness sync", project_name(proj), proj.root)
+        ui.header("harness render", project_name(proj), proj.root)
         rows = []
         for line in (r.stdout or "").splitlines():
-            m = re.match(r"^(\w+)\s+(\w+)\s+(\S+)\s*(.*)$", line)
-            if m and m.group(2) in ("wrote", "skipped", "ok", "conflict", "unchanged", "linked", "copied", "removed"):
-                kind = {"conflict": "fail", "skipped": None, "wrote": "ok", "ok": "ok", "unchanged": "ok", "linked": "ok", "copied": "ok", "removed": "ok"}[m.group(2)]
-                rows.append((m.group(1), (ui.mark(kind) + " " if kind else "  ") + m.group(2), m.group(3), ui.dim(m.group(4))))
-            elif line.startswith("done:"):
-                ui.table(("target", "result", "path", ""), rows) if rows else None
-                rows = []
-                ui.blank()
-                ui.section("result", ui.fmt(line[5:].strip()))
+            m = re.match(r"^(wrote|removed|stale|conflict|skipped)\s+(\S+)\s*(.*)$", line)
+            if m:
+                kind = {"conflict": "fail", "stale": "warn", "skipped": None}.get(m.group(1), "ok")
+                rows.append(((ui.mark(kind) + " " if kind else "  ") + m.group(1), m.group(2), ui.dim(m.group(3))))
             elif line.strip():
                 print("  " + ui.dim(ui.fmt(line)))
         if rows:
-            ui.table(("target", "result", "path", ""), rows)
+            ui.table(("result", "path", ""), rows)
         for line in (r.stderr or "").splitlines():
             ui.finding("fail", line)
         if r.returncode == 0 and "--check" not in args:
@@ -1607,7 +1613,7 @@ def cmd_harness(home, args):
             sys.exit(1)
         ui.finding("ok", "acknowledged — no change since the last acknowledgement")
         return
-    die("usage: ks harness sync [--check] | retrust [--ack]")
+    die("usage: ks harness render [--check] | retrust [--ack]")
 
 
 def cmd_doctor(home, args):
@@ -1761,11 +1767,6 @@ def cmd_doctor(home, args):
                         fail(f"{sf}: disableAllHooks = true")
                 except Exception:
                     warn(f"{sf} unreadable")
-        full = os.path.isfile(os.path.join(proj.root, ".agents", "hooks", "hooks.json"))
-        ok(f"mode: {'full (in-project hooks; the plugin yields)' if full else 'plugin (hooks from the plugin)'}")
-        if full:
-            for mirror in (".codex/hooks.json", ".claude/settings.json"):
-                (ok if os.path.isfile(os.path.join(proj.root, mirror)) else warn)(f"harness mirror {mirror}" + ("" if os.path.isfile(os.path.join(proj.root, mirror)) else " missing — `ks harness sync`"))
         rc = run([PY, os.path.join(proj.hooks, "route_model.py"), "--check"], cwd=proj.root, env=proj.env(), capture=True)
         (ok if rc.returncode == 0 else fail)("routing: " + rc.stdout.strip().splitlines()[0] if rc.stdout.strip() else "routing: no output")
         sess = active_sessions(proj)
@@ -1833,20 +1834,20 @@ to the next session.
 """,
     "project": """ks project — arm, update and inspect a project (the folder that carries .tksfw/.tksfw.json)
 
-  ks project init [dir] [--full]    arm a folder. Plugin mode (default): thin layer only — AGENTS.md,
+  ks project init [dir]             arm a folder. It receives the method files only — AGENTS.md,
                                     CLAUDE.local.md, .tksfw/, .agents/agents/, .codex/config.toml,
                                     .claude/settings.json; hooks and skills run from the installed plugin.
-                                    --full copies hooks and skills into .agents/ and pins the version.
-  ks project update [dir] [--force] refresh the thin layer to the installed version: pristine files are
+  ks project update [dir] [--force] refresh those files to the installed version: pristine files are
                                     replaced, edited files kept and listed, files the template retired are
-                                    removed when pristine. Refuses while a session is active (--force), and
+                                    removed when pristine. In .codex/config.toml and .claude/settings.json only
+                                    TKSfw's own settings change; .tksfw/config.toml is never touched. Refuses while a session is active (--force), and
                                     when the project is NEWER than this installation (--allow-downgrade).
                                     A project from before 4.0.0 is moved to .tksfw/ in the same step.
   ks project migrate [dir] [--dry-run] [--force]
                                     move a pre-4.0.0 project from .agents/ to .tksfw/ (workarea, config.toml,
                                     history, manifest) and refresh it. --dry-run shows moves, blockers and
                                     files to check. Upgrade every machine that opens the project first.
-  ks project status                 version, mode, ARMED/DISARMED, layers, and the sessions table (token, harness,
+  ks project status                 version, ARMED/DISARMED, layers, and the sessions table (token, harness,
                                     operator, host, started, last seen, routing) with "← this session" when
                                     $TKSFW_SESSION identifies yours, "← probably yours" when it is the only one
                                     on this host by you.
@@ -1865,7 +1866,7 @@ to the next session.
 Every init/update is recorded in .tksfw/.tksfw.json (`installs`); the first session afterwards logs it in
 changes.yaml (Layer CORE) — nothing to write by hand.
 """,
-    "routing": """ks routing — model routing tables in .tksfw/config.toml ([routing.<table>], [tiers], [roles])
+    "routing": """ks routing — model routing tables ([routing.<table>], [tiers], [roles]): the plugin's defaults, changed per project in .tksfw/config.toml
 
   ks routing list                   every table: match rule, model per tier, which one is pinned / active.
   ks routing show                   the table the hook would use now, with the roles it serves.
@@ -1896,7 +1897,7 @@ HOW A TABLE IS CHOSEN (first match wins)
   3  selected              pinned in config.toml by `ks routing use`
   4  provider match        [routing.X].match codex_model_provider (first table in file order, else the table key)
   5  base-URL match        [routing.X].match claude_base_url (ANTHROPIC_BASE_URL prefix)
-  6  default_routing       top of config.toml; then [routing.default]; otherwise the spawn is denied
+  6  default_routing       from the configuration; then [routing.default]; otherwise the spawn is denied
 
 Selection order at spawn, in one line: session override → TKSFW_ROUTING → `selected` → provider match → base-URL
 match → `default_routing`.
@@ -1968,24 +1969,24 @@ read-only. IDs are minted by the yaml-log-entry skill; the hooks validate every 
 """,
     "harness": """ks harness — the harness-facing files (Codex, Claude Code)
 
-  ks harness sync [--check]         full mode only: regenerate .codex/hooks.json, .claude/settings.json hooks,
-                                    .claude/skills mirrors and agent mirrors from the .agents/ sources.
+  ks harness render [--check]       re-render the agent mirrors (.codex/agents/, .claude/agents/) from
+                                    .agents/agents/ — after editing the routing by hand; `ks routing use` and
+                                    every saved definition do it by themselves. --check only reports.
   ks harness retrust [--ack]        did hooks.json change since you last trusted it? Codex must re-trust
                                     changed hooks in /hooks; --ack records that you did.
 
-Plugin-mode projects have nothing to sync: hooks and skills come from the plugin. Re-trust is needed after
-a framework upgrade (plugin mode) or a project update (full mode).
+Hooks and skills come from the plugin. Re-trust is needed after a framework upgrade that changes the hooks.
 """,
     "doctor": """ks doctor — installation integrity, user level and (when inside one) project level
 
 Checks: Python/git; framework home and user.toml; operator; Codex config parses, marketplace registered,
 plugin tksfw@tksfw enabled, hooks trusted (count vs hooks.json); Claude Code plugin enabled, hooks not
-disabled; bootstrap stanzas; inside a project: version vs installed, mode, ARMED, drift, HIL threshold,
+disabled; bootstrap stanzas; inside a project: version vs installed, ARMED, drift, HIL threshold,
 cloud-synced folder warning. Exit 0; FAIL lines name the step that fixes them.
 """,
     "dev": """ks dev — maintainer commands (repository checkout only)
 
-  ks dev build                      template → plugins/tksfw + dist/*.zip (tools/build_plugin.py)
+  ks dev build                      plugin-src + template → plugins/ + dist/*.zip (tools/build_plugin.py)
   ks dev test                       the test suite (tests/run_tests.py)
   ks dev release <version>          bump VERSION, build, test, commit, tag (tools/release.sh)
 """,
@@ -2003,7 +2004,7 @@ VERBS = [
     ("hil", "show · set", "human-in-the-loop threshold"),
     ("layers", "resolve · pin · journal · section", "ARCHETYPE and SPEC files"),
     ("ledger", "check · find <id> · digest · export · archive-plan · archive", ""),
-    ("harness", "sync · retrust", "Codex / Claude Code integration"),
+    ("harness", "render · retrust", "Codex / Claude Code integration"),
     ("doctor", "installation integrity, user level and project", ""),
     ("dev", "build · test · release <version>", "repository checkout only"),
 ]
@@ -2038,7 +2039,7 @@ def cmd_help(home, args):
         print(f"  ks {ui.cmd('<verb>')} [<action>] [options]")
         print()
         ui.section("examples")
-        ex = [("ks project init ~/work/acme", "arm a folder " + ui.dim("(plugin mode)")),
+        ex = [("ks project init ~/work/acme", "arm a folder"),
               ("ks routing use openrouter --session", "switch this session's models only"),
               ("ks doctor", "check the installation and this project")]
         w = max(len(c) for c, _ in ex)

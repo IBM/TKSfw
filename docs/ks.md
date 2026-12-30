@@ -15,7 +15,6 @@ existing scripts; it adds only the status, drift, doctor and re-trust views.
 
 Home resolution: `TKSFW_HOME` → `home` in `user.toml` → the script's own location → harness plugin
 directories. Project resolution: `TKSFW_PROJECT_ROOT` → nearest ancestor of cwd with `.tksfw/.tksfw.json`.
-In a full-mode project the in-project hooks and skills (the pinned version) are used; otherwise the home's.
 
 ## Commands
 
@@ -24,8 +23,8 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 | `ks self install [--bin-dir D]` / `version` / `home` | PATH symlink + home record; versions | — |
 | `ks self setup [--operator NAME] [--no-stanza]` | one-shot, idempotent user setup: operator, bootstrap stanzas appended to `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` (an outdated one is refreshed in place, the rest of the file is kept), completion hint | — |
 | `ks operator set "<name>"` / `show` | per-user `~/.config/tksfw/user.toml` (`OwnerSessionUserName`) | `new_project.py --set/--show-operator` |
-| `ks project init [dir] [--full]` | instantiate the method (plugin mode by default) | `new_project.py [--plugin-mode]` |
-| `ks project update [dir] [--force] [--allow-downgrade]` | refresh unmodified framework files, list edited ones; moves a pre-4.0.0 project to `.tksfw/` in the same step; refuses when the project is newer than this installation (`--allow-downgrade`; `--force` does not override that) | `new_project.py --update` |
+| `ks project init [dir]` | create (arm) a project | `new_project.py` |
+| `ks project update [dir] [--force] [--allow-downgrade]` | refresh unmodified framework files, list edited ones; in `.codex/config.toml` and `.claude/settings.json` only TKSfw's own settings change, and `.tksfw/config.toml` is never touched; moves a pre-4.0.0 project to `.tksfw/` in the same step; refuses when the project is newer than this installation (`--allow-downgrade`; `--force` does not override that) | `new_project.py --update` |
 | `ks project migrate [dir] [--dry-run] [--force]` | move a pre-4.0.0 project from `.agents/` to `.tksfw/` and refresh it (`update` does the same); no-op on a current project | `new_project.py --migrate` |
 | `ks project enable` / `disable` | arm / disarm (`.tksfw/.tksfw.json` `enabled`) | `new_project.py --enable/--disable` |
 | `ks project status` | version vs installed, mode, armed, drift counts, the sessions table (token, harness, operator, host, started, last seen, routing; "← this session" / "← probably yours"), project layers, plan focus, isolation spaces | manifest, `--drift --json`, `.hook-state/sessions/`, STATE.md, `workarea.py status` |
@@ -35,11 +34,11 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 **What "active" means (3.5.0).** A session record is active while it has not been ended and its heartbeat (every prompt and tool call) is younger than 30 minutes. Both harnesses fire a `SessionEnd` hook when the main thread closes ([Codex](https://developers.openai.com/codex/hooks): close, archive, or 30 min idle; [Claude Code](https://code.claude.com/docs/en/hooks): exit, `/clear`, `/resume`, logout) — the framework marks the record ended there, so a closed session disappears from the active count immediately. A record still listed after you closed the harness means the hook did not fire; `ks project sessions close` fixes it. `/resume` of an ended session reopens its record.
 | `ks project drift [--json]` | unchanged / outdated / edited / missing per file, and the pre-4.0.0 layout; exit 1 on drift; writes nothing | `new_project.py --drift` |
 | `ks project reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]` | start over: clears ledgers (all shards + legacy), archives, `tasks.md`, STATE.md, exports, hook state (all hosts), work areas, worktrees, agent definitions + mirrors. `--archive` moves ledgers/plan/archives/exports/work areas/agents to `.tksfw/history/<stamp>[-label]/` instead (hook state is always deleted; worktree branches kept). Registry kept unless `--registry`; agents kept with `--keep-agents`. Refuses while sessions are active, without `--yes` (non-interactive) or with unmerged worktree branches (`--force`). Records the generation in `.tksfw/.tksfw.json` → SessionStart and STATE.md announce "Generation N" | — |
-| `ks routing list` | every routing table with match rule, models per tier, pinned/active markers — the menu for `ks routing use` | `config.toml` |
+| `ks routing list` | every routing table with match rule, models per tier, pinned/active markers — the menu for `ks routing use` | defaults + `config.toml` |
 | `ks routing show` / `check` / `resolve <agent>` | resolved table, validation, one agent's model | `route_model.py --print/--check/--resolve` |
-| `ks routing use <table>` / `use --clear` | pin a routing table (`selected = "<table>"` in `config.toml`, read after `TKSFW_ROUTING`, before the provider match) | edits `config.toml`, then `--check` |
-| `ks hil show` | effective Human-in-the-Loop threshold (`[hil]` in `config.toml`) | — |
-| `ks hil set [--impact L] [--reversibility L] [--logic and\|or] [--mode enforce\|advisory]` | change the threshold live: validated, `[hil]` rewritten in place, effect line; the session is told at its next prompt | — |
+| `ks routing use <table>` / `use --clear` | pin a routing table (`selected = "<table>"` in `.tksfw/config.toml`, read after `TKSFW_ROUTING`, before the provider match) | edits `config.toml`, then `--check` |
+| `ks hil show` | effective Human-in-the-Loop threshold (`[hil]`) | — |
+| `ks hil set [--impact L] [--reversibility L] [--logic and\|or] [--mode enforce\|advisory]` | change the threshold live: validated, `[hil]` written to `.tksfw/config.toml`, effect line; the session is told at its next prompt | — |
 | `ks layers resolve [--archetype P] [--spec P] [--json]` | where the project layers (ARCHETYPE `KS_PROJECT.md`, PROJECT spec `KS_SPEC.md`) are and their status: `KS_PROJECT.md` / `KS_SPEC.md` at the root (convention), paths pinned in `.tksfw/.tksfw.json` `layers`, or the arguments (win per key); `new` / `unchanged` / `changed` (re-read) / `missing` (declared but absent). Exit 0 resolved, 3 nothing, 4 missing | `layers.py` |
 | `ks layers pin --archetype P \| --spec P` / `pin --clear` | declare non-conventional paths (relative, inside the project, `.md`; either key alone) / return to the convention; refuses while subagents run | edits `.tksfw/.tksfw.json` |
 | `ks layers journal` | record the current layer hashes — the baseline the next SessionStart compares against (the hook and the `ks-start` skill do this too) | `.hook-state/hosts/<host>/layers.json` |
@@ -50,7 +49,7 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 | `ks ledger export all \| <kind>[,<kind>…] [--out FILE] [--archive] [--session TOKEN] [--csv DIR]` | formatted Excel workbook (Summary + one sheet per kind: shards merged, header frozen, autofilter, wrapped memos, real datetimes; `--archive` adds archived entries, `--session` one session's shards, `--csv` writes CSV files instead). Default `.tksfw/workarea/exports/ledgers-<stamp>.xlsx` | `export_ledgers.py` + `xlsx_lite.py` (std lib) |
 | `ks ledger archive-plan [--dry-run]` | move fully COMPLETED, superseded plan blocks to `archive/tasks.md`; migrates legacy `tasks-archive.md` | `archive_ledger.py plan` |
 | `ks ledger archive <ledger|all> --before YYYY-MM-DD [--dry-run]` | move closed history to `archive/<ledger>.yaml` (see eligibility) | `archive_ledger.py` |
-| `ks harness sync [--check]` | render harness mirrors in a full-mode project | `sync_harness.py` |
+| `ks harness render [--check] [--routing T]` | re-render the agent mirrors in `.codex/agents/` and `.claude/agents/` after a routing change by hand; `--check` only reports | `agentlib.py` |
 | `ks harness retrust [--ack]` | compare hook-file hashes with the last acknowledgement; exit 1 and instructions when Codex `/hooks` re-trust is needed; `--ack` records | `~/.config/tksfw/trust.json` |
 | `ks help [<command>]` | the command list, or the full guide of one command (`self`, `operator`, `project`, `routing`, `hil`, `layers`, `ledger`, `harness`, `doctor`, `dev`); `ks <command> --help` is the same | — |
 | `ks doctor` | runtime, home, operator, harness settings, outdated bootstrap stanzas, project state, layout (WARN: still in `.agents/`; FAIL: leftovers there next to `.tksfw/`), cloud-sync warning, routing, sessions, trust; exit 1 on FAIL | — |
@@ -58,7 +57,7 @@ In a full-mode project the in-project hooks and skills (the pinned version) are 
 
 ## Effects and safety
 
-Every mutating verb ends with an effect line: **next spawn** (`routing use`), **next prompt** (`operator set`, `project enable`, `layers pin`), **next session** (`project update`, `harness sync` — restart, Codex `/hooks` re-trust, then `ks harness retrust --ack`), **files** (`ledger archive*`, `project disable`). `routing use` refuses while subagents are running and `project update` while sessions are active (`--force` overrides). The UserPromptSubmit hook tells the model what changed at its next prompt, so `ks` can be used while a session is open (`docs/operations.md`).
+Every mutating verb ends with an effect line: **next spawn** (`routing use`), **next prompt** (`operator set`, `project enable`, `layers pin`), **next session** (`project update`, `harness render` — restart, Codex `/hooks` re-trust, then `ks harness retrust --ack`), **files** (`ledger archive*`, `project disable`). `routing use` refuses while subagents are running and `project update` while sessions are active (`--force` overrides). The UserPromptSubmit hook tells the model what changed at its next prompt, so `ks` can be used while a session is open (`docs/operations.md`).
 
 ## Ledger archives
 

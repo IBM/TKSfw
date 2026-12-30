@@ -15,7 +15,7 @@ a spawn from inside a subagent is refused, and the 5th concurrent spawn of a tur
   number (allocated by the helper, `0 … max_parallel_agents-1`, never chosen by hand) separates parallel
   copies of the same agent on the same task. `<task-id>` alone was an ownership key, not a concurrency key.
 - Use git worktrees for stricter isolation when available and parallel writes are possible:
-  `python3 .agents/skills/delegate-work/assets/workarea.py create <agent> <task-id> --session <token> --worktree`
+  `python3 assets/workarea.py create <agent> <task-id> --session <token> --worktree` (this skill's folder)
   → `.tksfw/worktrees/<agent>--<key>` on branch `agent/<agent>/<key>`.
 - If git worktrees are unavailable (no git, Box-synced folder, nested repo), fall back to strict
   directory-based file ownership and give the agent a work area to keep the main project folder clean:
@@ -46,8 +46,8 @@ a spawn from inside a subagent is refused, and the 5th concurrent spawn of a tur
 
 ## Changing models
 
-- Models change only by editing `.tksfw/config.toml` (a CORE-layer change, logged in `changes.yaml`)
-  — never an agent file, never AGENTS.md. Do it only while no subagent is running; then run
-  `python3 .agents/hooks/sync_harness.py --models` to re-render the harness copies of the agent
-  definitions. The next spawn uses the new mapping; no restart or hook re-trust is needed
+- Models change only in the project configuration — `ks routing use <table>`, or an entry in
+  `.tksfw/config.toml` that overrides the plugin's default (a CORE-layer change, logged in `changes.yaml`)
+  — never an agent file, never AGENTS.md. Do it only while no subagent is running. After a change by
+  hand, `ks harness render` re-renders the harness copies of the agent definitions. The next spawn uses the new mapping; no restart or hook re-trust is needed
   (`docs/model-routing.md`).

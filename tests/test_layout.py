@@ -93,7 +93,7 @@ def main():
             os.makedirs(p)
             r = ks(old, p, "project", "init", p, *init)
             assert r.returncode == 0, r.stdout + r.stderr
-            hk = os.path.join(p, ".agents", "hooks") if "--full" in init else old
+            hk = old
             start(hk, p)
             sdir = os.path.join(p, ".agents", "workarea", ".hook-state", "sessions")
             tok = json.loads(read(sdir, os.listdir(sdir)[0]))["token"]
@@ -115,14 +115,9 @@ def main():
         check("hook state goes to .tksfw/workarea, nothing to .agents/workarea", exists(n, ".tksfw", "workarea", ".hook-state") and not exists(n, ".agents", "workarea"))
         r = ks(new, n, "project", "migrate")
         check("migrate on a current project is a no-op (exit 0)", r.returncode == 0 and "nothing to migrate" in r.stdout, r.stdout + r.stderr)
-        nf = os.path.join(tmp, "freshfull")
-        os.makedirs(nf)
-        ks(new, nf, "project", "init", nf, "--full")
-        r = run([os.path.join(nf, ".claude", "skills", "yaml-log-entry", "assets", "find_entry.py"), "--prefix", "x"], nf)
-        check("mirrored skill scripts (.claude/skills) find the layout module", "ModuleNotFoundError" not in r.stderr and exists(nf, ".claude", "skills", "yaml-log-entry"), r.stderr)
         r = run([os.path.join(new, "skills", "yaml-log-entry", "assets", "cross_check.py")], n)
         r2 = run([os.path.join(new, "skills", "yaml-log-entry", "assets", "tasks_lint.py")], n)
-        check("cross_check / tasks_lint default to the project's work area in plugin mode", r.returncode == 0 and "Traceback" not in r.stderr + r2.stderr and "/plugins/" not in r2.stdout + r2.stderr, r.stdout + r.stderr + r2.stdout + r2.stderr)
+        check("cross_check / tasks_lint default to the project's work area", r.returncode == 0 and "Traceback" not in r.stderr + r2.stderr and "/plugins/" not in r2.stdout + r2.stderr, r.stdout + r.stderr + r2.stdout + r2.stderr)
 
         # ---- 2. legacy project under the new version, not migrated
         p, tok = legacy("compat")
@@ -231,26 +226,14 @@ def main():
         write("[other_tool]\nkey = 1\n", p, ".agents", "config.toml")
         r = ks(new, p, "project", "update")
         check("project update migrates; another tool's .agents/config.toml is left alone", r.returncode == 0 and exists(p, ".tksfw", "workarea", "tasks.md")
-              and "[other_tool]" in read(p, ".agents", "config.toml") and "[tiers]" in read(p, ".tksfw", "config.toml"), r.stdout + r.stderr)
+              and "[other_tool]" in read(p, ".agents", "config.toml") and "schema = 1" in read(p, ".tksfw", "config.toml"), r.stdout + r.stderr)
 
         p = os.path.join(tmp, "nomanifest")
         write("# Plan\n", p, ".agents", "workarea", "tasks.md")
         r = ks(new, p, "project", "init", p)
         check("init refuses to start a second work area next to an old one", r.returncode != 0 and "migrate" in r.stderr and not exists(p, ".tksfw"), r.stdout + r.stderr)
 
-        # ---- 9. full mode
-        p, tok = legacy("full", "--full")
-        lib = os.path.join(p, ".agents", "hooks", "hooklib.py")
-        pristine = read(lib)
-        write(pristine + "\n# local tweak\n", lib)
-        r = ks(new, p, "project", "migrate")
-        check("full mode: an edited hook script that hard-codes the old paths blocks the move", r.returncode != 0 and "hooklib.py" in r.stderr and not exists(p, ".tksfw"), r.stdout + r.stderr)
-        write(pristine, lib)
-        r = ks(new, p, "project", "migrate")
-        ctx = start(os.path.join(p, ".agents", "hooks"), p, "S4")
-        check("full mode: in-project hooks are refreshed in the same step and use .tksfw/", r.returncode == 0 and "T001" in ctx and ".tksfw/workarea" in ctx and not exists(p, ".agents", "workarea"), r.stdout + r.stderr + ctx[:500])
-
-        # ---- 10. older framework on a newer project
+        # ---- 9. older framework on a newer project
         m = json.loads(read(n, ".tksfw", ".tksfw.json"))
         m["version"] = "100.1.0"
         write(json.dumps(m), n, ".tksfw", ".tksfw.json")
@@ -264,6 +247,37 @@ def main():
         check("project update refuses to downgrade, --force included", r.returncode != 0 and "OLDER" in r.stderr and json.loads(read(n, ".tksfw", ".tksfw.json"))["version"] == "100.1.0", r.stdout + r.stderr)
         r = ks(new, n, "project", "update", "--allow-downgrade")
         check("--allow-downgrade overrides", r.returncode == 0 and json.loads(read(n, ".tksfw", ".tksfw.json"))["version"] == "99.0.0", r.stdout + r.stderr)
+
+        # ---- 10. a 4.0.0 project under the new version (5.0.0, ADR 0019)
+        with zipfile.ZipFile(os.path.join(REPO, "dist", "tksfw-plugin-4.0.0.zip")) as z:
+            z.extractall(os.path.join(tmp, "v4"))
+        v4 = os.path.join(tmp, "v4", "tksfw")
+        q = os.path.join(tmp, "from4")
+        os.makedirs(q)
+        ks(v4, q, "project", "init", q)
+        assert "[tiers]" in read(q, ".tksfw", "config.toml") and "plugin_mode" in read(q, ".tksfw", ".tksfw.json")
+        write(read(q, ".codex", "config.toml") + '\n[plugins."x@y"]\nenabled = true\n', q, ".codex", "config.toml")
+        start(new, q, "S6")
+        check("a 4.0.0 project works before its update", "[routing." in start(new, q, "S6") or exists(q, ".tksfw", "workarea", ".hook-state"))
+        ks(new, q, "project", "sessions", "close", "--all")
+        r = ks(new, q, "project", "update")
+        man = json.loads(read(q, ".tksfw", ".tksfw.json"))
+        check("update from 4.0.0: unmodified configuration becomes the short project file, nothing is reported as edited",
+              r.returncode == 0 and "[tiers]" not in read(q, ".tksfw", "config.toml") and "kept" not in r.stdout and "plugin_mode" not in man
+              and man["settings"][".codex/config.toml"]["default_permissions"] == "hardened" and '[plugins."x@y"]' in read(q, ".codex", "config.toml"), r.stdout + r.stderr)
+        r = ks(new, q, "project", "drift")
+        check("no drift afterwards, although another plugin is enabled in .codex/config.toml", r.returncode == 0, r.stdout)
+        q = os.path.join(tmp, "from4hil")
+        os.makedirs(q)
+        ks(v4, q, "project", "init", q)
+        ks(v4, q, "hil", "set", "--impact", "LOW")
+        ks(v4, q, "routing", "use", "openrouter")
+        full = read(q, ".tksfw", "config.toml")
+        r = ks(new, q, "project", "update")
+        r2 = ks(new, q, "hil", "show")
+        r3 = ks(new, q, "routing", "show")
+        check("update from 4.0.0: a changed configuration stays, still applies, and is explained",
+              read(q, ".tksfw", "config.toml") == full and "complete copy" in r.stdout and "LOW" in r2.stdout and "openrouter" in r3.stdout, r.stdout + r2.stdout + r3.stdout)
 
         # ---- 11. user level
         for f, s in ((".codex/AGENTS.md", "AGENTS"), (".claude/CLAUDE.md", "CLAUDE")):

@@ -17,18 +17,18 @@ Owner of the agent-definition procedure and the naming convention (moved here fr
 ## Procedure
 
 1. Look for an existing agent by role in `.agents/agents/`; extend it rather than duplicate it.
-2. Choose the name: `<family>-<role>`; `<role>` must be a key of `[roles]` in `.tksfw/config.toml`
+2. Choose the name: `<family>-<role>`; `<role>` must be a key of `[roles]` in the project configuration (`ks routing show` lists them)
    (the tier follows from it); `<family>` only when needed to disambiguate; ≤ 3 tokens; never `main`,
    never a harness built-in name, never a person or codename. Read `references/naming.md` when in doubt.
 3. Write `.agents/agents/<name>.toml` with `name`, `description` ("Use PROACTIVELY when…" /
    "MUST BE USED for…"), `developer_instructions` (scope, file paths, success criteria, "return a
    concise structured summary"), `sandbox_mode` (`read-only` for researcher/reviewer/validator/planner,
    `workspace-write` for builder/writer/fetcher). Do **not** write `model` or `model_reasoning_effort`.
-4. Validate: `python3 .agents/skills/define-agent/assets/validate_agent.py .agents/agents/<name>.toml`
+4. Validate: `python3 assets/validate_agent.py .agents/agents/<name>.toml`, the script in this skill's folder
    (the PostToolUse hook runs the same check and blocks on errors; warnings are advisory).
 5. Harness mirrors (`.codex/agents/<name>.toml` with the routed model lines, `.claude/agents/<name>.md`)
    are rendered automatically by the PostToolUse hook once the file is valid — never edit them.
-   Bulk re-render after changing `.tksfw/config.toml`: `python3 .agents/hooks/sync_harness.py --models`.
+   Bulk re-render after changing `.tksfw/config.toml` by hand: `ks harness render`.
 6. Log: a new or renamed agent is a `changes.yaml` entry (Layer CORE or ARCHETYPE per the
    `yaml-log-entry` skill); a rename must state old → new so the Handoff/Event `AgentName` history
    stays traceable.

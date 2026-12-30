@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent definitions: neutral source → harness mirrors (shared by track_edits.py and sync_harness.py).
+"""Agent definitions: neutral source → harness mirrors (used by track_edits.py and `ks harness render`).
 
   .agents/agents/<name>.toml      SOURCE (harness-neutral; the only file anyone edits)
       ──►  .codex/agents/<name>.toml    Codex mirror: source text with `model` / `model_reasoning_effort`
@@ -15,8 +15,9 @@ reported as a conflict, never touched. Both mirror directories are excluded from
 set (hooklib.classify), so only the source counts as a framework edit.
 
 Rendering is triggered (a) by track_edits.py right after a changed source passes the define-agent
-validator — no manual step, works in plugin mode too — and (b) in bulk by sync_harness.py --models
-(after editing config.toml) and --check. Standard library only.
+validator — no manual step — and (b) in bulk after a routing change: `ks harness render [--check]`, or
+    python3 <plugin>/hooks/agentlib.py [--check] [--routing <table>]
+Standard library only.
 """
 import sys
 sys.dont_write_bytecode = True
@@ -56,7 +57,7 @@ def source_files():
 
 
 def load_validator():
-    """The define-agent validator module (plugin or in-project layout), or None."""
+    """The define-agent validator module, or None."""
     v = os.path.join(os.path.dirname(H.AGENT_VALIDATOR), "validate_agent.py")
     if not os.path.isfile(v):
         return None
@@ -191,7 +192,7 @@ def sync(check=False, only=None):
     except Exception as e:
         return [("conflict", rel(RM.models_path()), f"cannot parse: {e}")]
     if table is None:
-        return [("skipped", rel(RM.models_path()), "no config.toml (routing not configured)")]
+        return [("skipped", rel(RM.models_path()), "routing unavailable: Python 3.11 or newer is required")]
     problems = RM.validate(table)
     if problems:
         return [("conflict", rel(RM.models_path()), "; ".join(problems))]
@@ -233,3 +234,27 @@ def sync(check=False, only=None):
                     os.remove(p)
                     results.append(("removed", rel(p)))
     return results
+
+
+def main(argv):
+    check = "--check" in argv
+    if "--routing" in argv and argv.index("--routing") + 1 < len(argv):
+        os.environ["TKSFW_ROUTING"] = argv[argv.index("--routing") + 1]
+    results = sync(check=check)
+    bad = 0
+    for r in results:
+        bad += r[0] in ("stale", "conflict")
+        if r[0] == "info":
+            print(r[1])
+        elif r[0] != "ok" or "--verbose" in argv:
+            print(f"{r[0]:9} {r[1]}" + (f"  ({r[2]})" if len(r) > 2 and r[2] else ""))
+    if check:
+        print("ok" if not bad else f"{bad} item(s) need attention — run `ks harness render`")
+    else:
+        print(f"done: {sum(r[0] == 'ok' for r in results)} already in sync, "
+              f"{sum(r[0] in ('wrote', 'removed') for r in results)} changed, {sum(r[0] == 'conflict' for r in results)} conflict(s)")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

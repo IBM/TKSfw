@@ -15,22 +15,19 @@ Design goals
 
 Layout (all relative to the project root):
   (paths under .tksfw/ are resolved by layout.py; before the 4.0.0 migration they live in .agents/)
-  .agents/hooks/                 these scripts (in-project layout) — or <plugin>/hooks/ when the
-                                 framework is installed as a Codex / Claude Code plugin
   .tksfw/workarea/              tasks.md + the YAML ledgers + deliverables.yaml + STATE.md
   .tksfw/workarea/.hook-state/  hashes.json, journal.jsonl, hooks.log (runtime bookkeeping,
                                  excluded from hashing and from every ledger rule)
-  .agents/skills/yaml-log-entry/assets/  shared pyyaml-optional ledger parser (load_entries)
-                                 — or <plugin>/skills/yaml-log-entry/assets/ in plugin mode
   .agents/agents/<name>.toml     agent definitions (source); .codex/agents/ and .claude/agents/ are
                                  generated mirrors (agentlib.py) and never watched
+  In the plugin: hooks/ (these scripts), skills/yaml-log-entry/assets/ (shared ledger parser, layout.py,
+  ksconfig.py) and config.defaults.toml.
 
 Project-root resolution (`resolve_project_root()`), first match wins:
   1. $TKSFW_PROJECT_ROOT                explicit override (tests, unusual layouts)
   2. $CLAUDE_PROJECT_DIR                exported by Claude Code to hook processes
   3. walk up from the current directory until a directory containing AGENTS.md or
      .tksfw/workarea is found (both harnesses run hooks with cwd = project directory)
-  4. two levels above this file, when the scripts live at <root>/.agents/hooks/ (legacy)
 The workarea and STATE.md therefore always stay inside the project, never in the plugin
 cache directory (which is ephemeral and replaced on plugin updates).
 """
@@ -53,7 +50,7 @@ import layout  # noqa: E402  (shared with the skill scripts: where the project k
 
 def resolve_project_root():
     """See the module docstring. Returns (absolute normalized path, how) where how is one of
-    env | marker | legacy | cwd — `cwd` means NO project was found (the guard treats it as unarmed)."""
+    env | marker | cwd — `cwd` means NO project was found (the guard treats it as unarmed)."""
     for var in ("TKSFW_PROJECT_ROOT", "CLAUDE_PROJECT_DIR"):
         p = os.environ.get(var)
         if p and os.path.isdir(p):
@@ -66,23 +63,7 @@ def resolve_project_root():
         if parent == cur:
             break
         cur = parent
-    legacy = os.path.normpath(os.path.join(HERE, "..", ".."))          # .agents/hooks -> root
-    if os.path.basename(os.path.dirname(HERE)) == ".agents":
-        return legacy, "legacy"
     return os.path.abspath(os.getcwd()), "cwd"                           # last resort: cwd
-
-
-def resolve_validator_dir(project_root):
-    """`yaml-log-entry/assets` next to these scripts (plugin layout: <plugin>/hooks + <plugin>/skills,
-    or in-project: .agents/hooks + .agents/skills) — falling back to the project copy."""
-    candidates = (
-        os.path.join(os.path.dirname(HERE), "skills", "yaml-log-entry", "assets"),
-        os.path.join(project_root, ".agents", "skills", "yaml-log-entry", "assets"),
-    )
-    for c in candidates:
-        if os.path.isfile(os.path.join(c, "validate_yaml_log.py")):
-            return c
-    return candidates[-1]
 
 
 PROJECT_ROOT, ROOT_HOW = resolve_project_root()
@@ -103,21 +84,18 @@ ID_INDEX = os.path.join(STATE_DIR, "ids.json")            # {rel: {hash, ids→o
 JOURNAL = os.path.join(STATE_DIR, "journal.jsonl")
 LOG = os.path.join(STATE_DIR, "hooks.log")
 LOCK = os.path.join(STATE_DIR, ".lock")
-VALIDATOR_DIR = resolve_validator_dir(PROJECT_ROOT)
+PLUGIN_ROOT = os.path.dirname(HERE)
+VALIDATOR_DIR = os.path.join(PLUGIN_ROOT, "skills", "yaml-log-entry", "assets")
 VALIDATOR = os.path.join(VALIDATOR_DIR, "validate_yaml_log.py")
 SCHEMAS_MD = os.path.normpath(os.path.join(VALIDATOR_DIR, "..", "references", "schemas.md"))
-PLUGIN_MODE = os.path.basename(os.path.dirname(HERE)) != ".agents"    # scripts run from a plugin
-PLUGIN_ROOT = os.path.dirname(HERE) if PLUGIN_MODE else None
 MANIFEST = LAYOUT.manifest                                            # written by new_project.py / tksfw-init
-PROJECT_HOOKS = os.path.join(PROJECT_ROOT, ".agents", "hooks", "hooks.json")
 REGISTRY = os.path.join(WORKAREA, "deliverables.yaml")
 CONFIG_TOML, CONFIG_TOML_REL = LAYOUT.config, LAYOUT.config_rel       # project configuration (routing, hil, state, delegation)
 MODELS_TOML, MODELS_TOML_REL = CONFIG_TOML, CONFIG_TOML_REL           # legacy names kept for callers
-AGENT_VALIDATOR = os.path.join(os.path.dirname(VALIDATOR_DIR), "..", "define-agent", "assets", "validate_agent.py")
-AGENT_VALIDATOR = os.path.normpath(AGENT_VALIDATOR)                  # sibling skill: plugin or in-project layout
+AGENT_VALIDATOR = os.path.join(PLUGIN_ROOT, "skills", "define-agent", "assets", "validate_agent.py")
 AGENTS_SRC = os.path.join(PROJECT_ROOT, ".agents", "agents")           # neutral agent definitions
 AGENT_FILE_RE = re.compile(r"^\.agents/agents/[^/]+\.toml$")
-MIRROR_PREFIXES = (".claude/skills/", ".codex/agents/", ".claude/agents/",   # generated, never watched
+MIRROR_PREFIXES = (".claude/skills/", ".codex/agents/", ".claude/agents/",   # copies and generated files, never watched
                    ".tksfw/worktrees/", ".agents/worktrees/",                  # subagent worktrees (delegate-work); legacy twin
                    ".tksfw/history/", ".agents/history/")                                         # previous generations (ks project reset --archive)
 STATE_MD = os.path.join(WORKAREA, "STATE.md")
@@ -183,22 +161,14 @@ def armed():
          1. `.tksfw/.tksfw.json` exists and its `enabled` is not false          → armed
             (`"enabled": false` disarms the project for both harnesses — the per-project off switch
              Codex lacks natively; Claude Code users may additionally use enabledPlugins)
-         2. no manifest, scripts run IN-PROJECT (.agents/hooks) and the root was found by marker →
-            armed for compatibility with projects created before the manifest existed
-         3. anything else (user-level plugin in a folder without a manifest, cwd fallback)   → not armed
-       Plugin instance in a project that carries its own .agents/hooks/hooks.json → YIELDS (the project
-       pins its framework version; running both layers would journal everything twice)."""
+         2. anything else (a folder without a manifest, cwd fallback)   → not armed"""
     if ROOT_HOW == "cwd":
         return False, "no project found (no AGENTS.md / .tksfw/workarea above cwd)"
-    if PLUGIN_MODE and os.path.isfile(PROJECT_HOOKS):
-        return False, "yield: project carries its own .agents/hooks (in-project layout wins)"
     m = read_manifest()
     if m is not None:
         if m.get("enabled") is False:
             return False, "disabled in .tksfw/.tksfw.json"
         return True, "manifest"
-    if not PLUGIN_MODE and ROOT_HOW in ("marker", "legacy", "env"):
-        return True, "in-project layout without manifest (legacy)"
     return False, "no .tksfw/.tksfw.json (project not initialised for TKSfw)"
 
 
@@ -244,7 +214,7 @@ def guard():
 
 
 def install_line():
-    """'TKSfw v<ver> installed|updated <ts> (<mode>) by <op> — not yet in changes.yaml: log it …' or ''.
+    """'TKSfw v<ver> installed|updated <ts> by <op> — not yet in changes.yaml: log it …' or ''.
     The manifest's `installs` log (new_project.py) is compared with the CORE-layer changes entries:
     once an entry with Timestamp >= the install stamp exists, the line disappears (2.5.0)."""
     m = read_manifest() or {}
@@ -261,7 +231,7 @@ def install_line():
         log(f"install_line: {e}")
     verb = "installed" if last.get("action") == "init" else "updated to"
     who = f" by {last['operator']}" if last.get("operator") else ""
-    return (f"TKSfw {verb} v{last.get('version', '?')} on {ts[:16]} ({last.get('mode', '?')} mode){who} — not yet recorded: "
+    return (f"TKSfw {verb} v{last.get('version', '?')} on {ts[:16]}{who} — not yet recorded: "
             f"log it now in changes.yaml (Layer CORE, Title \"TKSfw v{last.get('version', '?')} {verb.split()[0]}\"); "
             "the operator was told this happens automatically.")
 
@@ -279,13 +249,11 @@ def generation_line():
 
 
 def plugin_version():
-    if not PLUGIN_ROOT:
-        return None
     for sub in (".codex-plugin", ".claude-plugin"):
         try:
             with open(os.path.join(PLUGIN_ROOT, sub, "plugin.json"), encoding="utf-8") as fh:
                 v = json.load(fh).get("version")
-            if isinstance(v, str):
+            if isinstance(v, str) and v[:1].isdigit():               # a checkout's manifest carries a placeholder
                 return v
         except Exception:
             continue
@@ -532,18 +500,18 @@ def config_view(payload):
     try:
         if os.path.isfile(MODELS_TOML):
             view["models_hash"] = sha256_file(MODELS_TOML)
-            try:
-                sys.path.insert(0, VALIDATOR_DIR)
-                import validate_yaml_log as V
-                view["hil"] = V.hil_describe(V.hil_policy(os.path.join(WORKAREA, "decisions.yaml")))
-            except Exception as e:
-                log(f"config_view: hil: {e}")
-            import route_model as RM
-            table = RM.load_table()
-            if table:
-                key, _tab, how = RM.select_routing(table, RM.detect_harness(payload, None), payload)
-                view["routing"], view["routing_how"], view["selected"] = key, how, table.get("selected")
-                view["main_model"] = ((_tab or {}).get(RM.MAIN_TIER) or {}).get("model") if _tab else None
+        try:
+            sys.path.insert(0, VALIDATOR_DIR)
+            import validate_yaml_log as V
+            view["hil"] = V.hil_describe(V.hil_policy(os.path.join(WORKAREA, "decisions.yaml")))
+        except Exception as e:
+            log(f"config_view: hil: {e}")
+        import route_model as RM
+        table = RM.load_table()
+        if table:
+            key, _tab, how = RM.select_routing(table, RM.detect_harness(payload, None), payload)
+            view["routing"], view["routing_how"], view["selected"] = key, how, table.get("selected")
+            view["main_model"] = ((_tab or {}).get(RM.MAIN_TIER) or {}).get("model") if _tab else None
     except Exception as e:
         log(f"config_view: {type(e).__name__}: {e}")
     return view
@@ -854,7 +822,7 @@ def watched_files():
         if os.path.isdir(os.path.join(PROJECT_ROOT, d)):
             for rel in _walk(d):
                 if rel.startswith((".tksfw/workarea/", ".agents/workarea/")) or rel.startswith(MIRROR_PREFIXES):
-                    continue                          # generated mirrors (sync_harness / agentlib)
+                    continue                          # copies and generated mirrors (agentlib)
                 if not _ignored(rel):
                     files.add(rel)
     for f in ROOT_INSTRUCTION_FILES:

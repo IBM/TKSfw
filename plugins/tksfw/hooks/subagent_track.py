@@ -2,8 +2,8 @@
 """SubagentStart / SubagentStop hook: keep the set of LIVE subagents so the routing hook can enforce
 `[delegation] max_parallel_agents` (AGENTS.md: never more than N parallel agents per phase).
 
-    python3 .agents/hooks/subagent_track.py --start      (SubagentStart)
-    python3 .agents/hooks/subagent_track.py --stop       (SubagentStop)
+    python3 <plugin>/hooks/subagent_track.py --start      (SubagentStart)
+    python3 <plugin>/hooks/subagent_track.py --stop       (SubagentStop)
 
 State: .tksfw/workarea/.hook-state/subagents.json  {"live": {<id>: {"turn", "agent", "ts"}}}
   * id = payload agent_id | tool_use_id | task_name | a counter — whatever both harnesses provide.

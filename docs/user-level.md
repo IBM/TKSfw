@@ -43,10 +43,9 @@ The SessionStart hook shows the resolved value on every start; ledger entries wi
 | Folder state | Hooks | Skills | Model routing |
 |---|---|---|---|
 | No manifest, neither `.tksfw/.tksfw.json` nor the pre-4.0.0 `.agents/.tksfw.json` | exit 0 before touching anything — nothing is created | visible but the stanza says not to apply the method | none |
-| `.tksfw.json` with `"enabled": true` (plugin-mode project) | active; state in `.tksfw/workarea/.hook-state/` | active | active |
+| `.tksfw.json` with `"enabled": true` | active; state in `.tksfw/workarea/.hook-state/` | active | active |
 | Not migrated yet: manifest in `.agents/.tksfw.json` (before 4.0.0) | active in place: state and ledgers stay in `.agents/workarea/`; SessionStart names those paths and `ks project migrate` | active | active |
 | `.tksfw.json` with `"enabled": false` | inert | visible, inert by instruction | none |
-| Project with its own `.agents/hooks/hooks.json` (full mode) | plugin instance **yields**; the in-project hooks run | both sets visible (Claude Code namespaces the plugin's) — prefer one layout per project | in-project hook |
 
 ## Arm, update, disarm — from the plugin
 
@@ -55,8 +54,7 @@ installer the repository uses, with the template bundled in the plugin:
 
 | Goal | Command run by the skill |
 |---|---|
-| New plugin-mode project | `python3 <plugin>/skills/tksfw-init/assets/new_project.py <project> --plugin-mode` |
-| New self-contained project | `… <project>` |
+| New project | `python3 <plugin>/skills/tksfw-init/assets/new_project.py <project>` |
 | Update to the installed version (locally edited files kept and listed) | `… <project> --update` |
 | Disarm / re-arm | `… <project> --disable` / `--enable` |
 
@@ -89,5 +87,5 @@ Tolerated and guarded, not a design target. Each session gets a token at start; 
 | Codex user-level hooks cannot be disabled by a project | "higher-precedence config layers don't replace lower-precedence hooks" ([Codex hooks](https://learn.chatgpt.com/docs/hooks)); the guard is what makes them safe |
 | A Claude Code project that enables `tksfw@tksfw` in `.claude/settings.json` overrides your user-level `false` | opt out in `.claude/settings.local.json` |
 | Plugin directories are ephemeral on update | nothing is written there; state is project-local |
-| Provider tables | after `tksfw-init`, review `[routing.<provider>]` in `.tksfw/config.toml` for this machine's provider (`route_model.py --print`) |
+| Provider tables | after `tksfw-init`, check that a `[routing.<provider>]` table matches this machine's provider (`ks routing list`); add your own in `.tksfw/config.toml` |
 | Re-trust | Codex asks to re-trust plugin hooks after each plugin update that changes a hook script |

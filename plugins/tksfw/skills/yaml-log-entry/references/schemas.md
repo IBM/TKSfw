@@ -73,7 +73,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 | Layer       | Covers                                                                                                                                                 | Reuse boundary                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `CORE`      | `AGENTS.md`, Group-A skills (`yaml-log-entry`, `register-deliverables`, `verify-integrity`, `verify-sources`), `.agents/hooks/**`, `.tksfw/config.toml`, `.codex/config.toml`, `.claude/settings.json` | Reusable across **all** projects                |
+| `CORE`      | `AGENTS.md`, Group-A skills (`yaml-log-entry`, `register-deliverables`, `verify-integrity`, `verify-sources`), `.tksfw/config.toml`, `.codex/config.toml`, `.claude/settings.json` | Reusable across **all** projects                |
 | `ARCHETYPE` | `KS_PROJECT.md` (the archetype), Group-B skills, reusable engine/pipeline scaffolding                                                                 | Reusable across instances of **this archetype** |
 | `PROJECT`   | `KS_SPEC.md` (the project spec), the deliverables, instance-specific data/topology/prices                                                              | **This instance** only                          |
 

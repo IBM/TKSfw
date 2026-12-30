@@ -25,8 +25,7 @@ missed skill load is caught, not silently persisted:
 | Integrity | `PostToolUse` hook → `assets/validate_yaml_log.py` | A malformed ledger write is **blocked** (exit 2) and the problem list is fed back to the model, whichever tool wrote it |
 | Completeness | `Stop` hook (advisory) | Flags un-logged deliverable/framework edits and delegations from the hash journal |
 
-The hooks live in `.agents/hooks/` (single source `hooks.json`, mirrored to `.codex/hooks.json` and
-`.claude/settings.json` by `sync_harness.py`).
+The hooks run from the installed plugin (`hooks/hooks.json` there).
 
 ## Procedure for a new entry
 1. Read the relevant section of `references/schemas.md` (schema + example for that ledger).

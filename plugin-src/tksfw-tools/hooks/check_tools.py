@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """SessionStart hook (tksfw-tools): report missing prerequisites of the bundled MCP servers.
 
-Advisory only. Emits `hookSpecificOutput.additionalContext` listing what is missing; silent when
+Acts only in an ARMED TKSfw project (`.tksfw/.tksfw.json`, or the pre-4.0.0 `.agents/.tksfw.json`, with
+`enabled` not false) and never writes anything. The switch covers this check only: the harness starts the MCP
+servers wherever the plugin is enabled, so enable it per project. Advisory only. Emits `hookSpecificOutput.additionalContext` listing what is missing; silent when
 everything is present. Standard library only, fail-open (exit 0 always, no output on error).
 
 Checks
@@ -12,8 +14,6 @@ Checks
   Perplexity key Codex: $PERPLEXITY_API_KEY in the shell (whitelisted via env_vars);
                  Claude Code: the plugin option, exported to hooks as
                  $CLAUDE_PLUGIN_OPTION_PERPLEXITY_API_KEY
-  .playwright/   the project output directory the servers write to (created if missing, so the
-                 first screenshot never fails on a missing folder)
 
 Standalone:  python3 check_tools.py --print
 """
@@ -71,6 +71,24 @@ def project_dir(payload):
     return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else os.getcwd()
 
 
+def armed(start):
+    """The nearest manifest upward from `start` decides (same rule as the tksfw hooks, ADR 0005)."""
+    cur = os.path.abspath(start)
+    while True:
+        for base in (".tksfw", ".agents"):
+            try:
+                with open(os.path.join(cur, base, ".tksfw.json"), encoding="utf-8") as fh:
+                    return json.load(fh).get("enabled") is not False
+            except FileNotFoundError:
+                continue
+            except Exception:
+                return False
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return False
+        cur = parent
+
+
 def problems(payload):
     out = []
     h = harness(payload)
@@ -84,11 +102,6 @@ def problems(payload):
             out.append("Perplexity API key not configured — `/plugin` → tksfw-tools → configure `perplexity_api_key`.")
         else:
             out.append("`PERPLEXITY_API_KEY` is not set in this shell — the perplexity MCP server will fail to authenticate.")
-    pd = project_dir(payload)
-    try:
-        os.makedirs(os.path.join(pd, ".playwright"), exist_ok=True)
-    except Exception:
-        out.append(f"Cannot create `{os.path.join(pd, '.playwright')}` (Playwright output directory).")
     return out
 
 
@@ -98,6 +111,8 @@ def main():
         print("\n".join(ps) if ps else "tksfw-tools: all prerequisites present")
         sys.exit(1 if ps else 0)
     payload = read_payload()
+    if not armed(project_dir(payload)):
+        sys.exit(0)
     ps = problems(payload)
     if ps:
         text = ("tksfw-tools prerequisites missing (MCP servers perplexity/playwright may be unavailable):\n- "

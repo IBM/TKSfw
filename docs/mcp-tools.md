@@ -15,13 +15,22 @@ Codex's default is 10 s.
 
 ## Prerequisites and the check hook
 
-`hooks/check_tools.py` runs at SessionStart (`startup|resume`) and adds one advisory line per missing
+`hooks/check_tools.py` runs at SessionStart (`startup|resume`), only in an armed TKSfw project (5.0.0), and adds one advisory line per missing
 item: `npx` on PATH, a Playwright browser in the Playwright cache (`npx playwright install chromium`),
 the API key (`PERPLEXITY_API_KEY`, or the plugin option exported as
-`CLAUDE_PLUGIN_OPTION_PERPLEXITY_API_KEY`), and it creates `<project>/.playwright/`. Neither plugin
+`CLAUDE_PLUGIN_OPTION_PERPLEXITY_API_KEY`). It writes nothing. Neither plugin
 system runs install scripts, so browsers must be installed once by the user.
 
 ## Install
+
+**Enable it per project.** The arming switch in `.tksfw/.tksfw.json` covers the check above, not the servers: the
+harness starts both MCP servers wherever the plugin is enabled.
+
+| Harness | In the project |
+|---|---|
+| Claude Code | `claude plugin install tksfw-tools@tksfw --scope local` (you) or `--scope project` (the team), instead of the default user scope |
+| Codex | `[plugins."tksfw-tools@tksfw"] enabled = false` in `~/.codex/config.toml` and `enabled = true` in the project's `.codex/config.toml` (Codex documents this for plugins from a local marketplace, in trusted projects) |
+
 
 Same marketplace as `tksfw` (see `distribution.md`): Codex `/plugins` → **tksfw-tools** → restart →
 `/hooks` trust; Claude Code `claude plugin install tksfw-tools@tksfw` → answer the API-key prompt.

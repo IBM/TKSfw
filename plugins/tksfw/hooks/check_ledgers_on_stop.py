@@ -36,10 +36,8 @@ MODE = os.environ.get("LEDGER_STOP_MODE", "advisory").strip().lower()
 
 def stale_workareas():
     """Names of worktrees/work areas that workarea.py reports as stale (empty when the skill is absent)."""
-    candidates = [os.path.join(H.PROJECT_ROOT, ".agents", "skills", "delegate-work", "assets", "workarea.py"),
-                  os.path.join(H.PLUGIN_ROOT or "", "skills", "delegate-work", "assets", "workarea.py")]
-    tool = next((c for c in candidates if os.path.isfile(c)), None)
-    if not tool or not (os.path.isdir(H.LAYOUT.worktrees)
+    tool = os.path.join(H.PLUGIN_ROOT, "skills", "delegate-work", "assets", "workarea.py")
+    if not os.path.isfile(tool) or not (os.path.isdir(H.LAYOUT.worktrees)
                         or os.path.isdir(H.WORKAREA)):
         return []
     try:
@@ -86,8 +84,7 @@ def main():
     if stale:
         items.append("• Stale subagent isolation left behind (task COMPLETED / branch merged): "
                      + ", ".join(stale[:6]) + (" …" if len(stale) > 6 else "")
-                     + " — `python3 .agents/skills/delegate-work/assets/workarea.py prune --stale` "
-                       "(load the `delegate-work` skill).")
+                     + " — load the `delegate-work` skill and run `workarea.py prune --stale`.")
     if flags["deliverable"]:
         items.append("• Deliverable edits without a later `changes.yaml` entry (Layer: PROJECT): "
                      + ", ".join(paths["deliverable"][:6])

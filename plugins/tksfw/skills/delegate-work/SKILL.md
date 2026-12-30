@@ -18,7 +18,8 @@ owns what happens after the decision. Full text: `references/isolation.md`.
 
 1. Ownership matrix: list each agent with the paths it owns; overlapping paths → chain sequentially.
 2. Isolation per agent:
-   `python3 .agents/skills/delegate-work/assets/workarea.py create <agent> <task-id> --session <token> [--worktree]`
+   `python3 assets/workarea.py create <agent> <task-id> --session <token> [--worktree]` — the script in this
+   skill's folder, run from the project
    (worktree when git is available and parallel writes are needed; otherwise a work area under
    `.tksfw/workarea/<agent>/<session>.<task-id>.<n>/`). The token is shown at session start; the
    instance `n` is allocated for you. The command prints the path to hand to the agent.

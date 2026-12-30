@@ -12,7 +12,9 @@ processes and duplicate tools. Both harnesses let you disable one server without
 (Codex `[plugins."tksfw-tools".mcp_servers.<server>] enabled = false`; Claude Code `/plugin` → configure).
 
 Prerequisites: Node.js with `npx`; Playwright browsers (`npx playwright install chromium`); the API
-key. The `check_tools.py` SessionStart hook reports what is missing.
+key. The `check_tools.py` SessionStart hook reports what is missing, in armed TKSfw projects only.
+
+Enable the plugin per project (`docs/mcp-tools.md`): the harness starts its servers wherever it is enabled.
 
 Claude Code tool names are scoped: `mcp__plugin_tksfw-tools_perplexity__perplexity_search`.
 
