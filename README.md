@@ -29,6 +29,7 @@ KeelStone currently works as a plug-in for Claude Code or Codex (more to come) a
 
 - **Layered and reusable.** The Core stays the same across projects. Archetypes capture the invariant aspects for a specific project type, and project specifications capture one specific engagement/case. You can reuse them per project or per user.
   - **Clean separation** between framework files and project files.
+  - **Modules** bring an archetype or a third-party tool to a single project, and can be removed without side effects.
 - **Concurrent work from agents and humans**, supported through Git or Cloud-synced folders (for individuals and small teams with low concurrency).
 - **Flexible UIs**, using either a CLI or a desktop environment.
 - **Tailorable**, so you can extend or adapt the framework as you see fit.
@@ -115,8 +116,8 @@ TKSfw/
 │   ├── user-level.md                install once per user, arm/disarm per project, off switches
 │   ├── ks.md                        the `ks` command line (all operations in one place)
 │   ├── modules.md                   project modules: use them, write one
-│   └── decisions/                   ADRs (0001 repository layout)
-├── dist/                            build output (git-ignored)
+│   └── decisions/                   architecture decision records
+├── dist/                            release bundles (*.zip, SHA256SUMS)
 ├── CHANGELOG.md
 └── CREDITS.md                       maintainers, contributors, thanks
 ```

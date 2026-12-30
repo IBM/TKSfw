@@ -97,7 +97,14 @@ folder (ours is `tksfw/`); limit 256 MiB. Codex has no archive source — use 3a
 | Codex | unzip `tksfw-plugin-<v>.zip` to `~/.codex/plugins/tksfw`, add an entry to `~/.agents/plugins/marketplace.json` with `"source": {"source": "local", "path": "./.codex/plugins/tksfw"}` — the path is relative to `~` (the marketplace root) — restart, install, trust hooks |
 | Claude Code | session-only: `claude --plugin-dir /path/to/tksfw`; persistent without a marketplace: `claude plugin init` places plugins under `~/.claude/skills/<name>/` and loads them as `<name>@skills-dir` — unzipping the plugin to `~/.claude/skills/tksfw/` follows the same convention (verify on the target Claude Code version) |
 
-### 3e. Project instantiation (always needed — hooks are inert until a project is armed)
+### 3e. Plugins that bring a project module
+
+An archetype or a tool registration ships in its own plugin for Codex or Claude Code, in a `tksfw/` folder next to
+the usual plugin files (`docs/modules.md`). Distribute that plugin by any of the ways above. Do not declare
+the tools it recommends as plugin dependencies: Claude Code would install and enable them by itself. The
+`core` entry of the module states which TKSfw versions it works with, and `ks module add` checks it.
+
+### 3f. Project instantiation (always needed — hooks are inert until a project is armed)
 
 From the installed plugin (no checkout): the `tksfw-init` skill — see `user-level.md`. From the repo:
 

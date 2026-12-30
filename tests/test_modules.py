@@ -178,7 +178,7 @@ def main():
               and spawn(p, "scan-plugin:other-scanner")[0] == "deny" and spawn(p, "security-reviewer")[:2] == ("allow", "opus"))
         ctx = start(p, "S2")
         check("session start lists the modules, the archetype and the pending log entry",
-              "`sdlc` 0.1.0: enabled" in ctx and "`scanner` 1.0.0: enabled" in ctx and ".tksfw/modules/sdlc/ARCHETYPE.md" in ctx, ctx[-1500:])
+              "`sdlc` 0.1.0: enabled" in ctx and "`scanner` 1.0.0: enabled — agents of other plugins you may spawn: `scan-plugin:code-scanner` (research), `scan-plugin:code-reviewer` (judge)" in ctx and ".tksfw/modules/sdlc/ARCHETYPE.md" in ctx, ctx[-1500:])
         write("# Plan\n- [ ] T001 a - main : OPEN 2026-09-20 10:00:00\n", p, ".tksfw", "workarea", "tasks.md")
         ctx = start(p, "S2")
         check("the first session is told to log the module changes", "add sdlc 0.1.0" in ctx and "add scanner 1.0.0" in ctx, ctx[:1500])
@@ -203,7 +203,8 @@ def main():
               and not exists(p, ".claude", "agents") and exists(p, "docs", "templates", "adr.md"), r.stdout + r.stderr)
         d, d2 = spawn(p, "scan-plugin:code-scanner"), spawn(p, "security-reviewer")
         check("agents of a disabled module are refused with the reason", d[0] == d2[0] == "deny" and "ks module enable scanner" in d[2] and "ks module enable sdlc" in d2[2], (d, d2))
-        check("session start says they are disabled", "`sdlc` 0.1.0: disabled" in start(p, "S3"))
+        ctx = start(p, "S3")
+        check("session start says they are disabled and offers none of their agents", "`sdlc` 0.1.0: disabled" in ctx and "scan-plugin:" not in ctx, ctx[-600:])
         ks(p, "project", "sessions", "close", "--all")
         ks(p, "module", "enable", "scanner")
         r = ks(p, "module", "enable", "sdlc")

@@ -227,12 +227,15 @@ def route(name):
 
 
 def section():
-    """SessionStart block: one line per module, '' without modules."""
+    """SessionStart block: one line per module with the foreign agents it allows, '' without modules."""
     lines = []
     for m in installed():
         why = problem(m) if m["state"].get("enabled") or m.get("problem") else ""
+        allows = list((m["decl"].get("foreign_agents") or {}).items())
+        more = "" if not allows else (" — agents of other plugins you may spawn: " + ", ".join(f"`{a}` ({t})" for a, t in allows[:6])
+                                      + (f", {len(allows) - 6} more (`ks module list`)" if len(allows) > 6 else ""))
         lines.append(f"- `{m['id']}` {m['decl'].get('version', '?')}: " + (f"PROBLEM — {why}. Tell the operator." if why else
-                     "enabled" if enabled(m) else "disabled — do not use its skills or agents here"))
+                     "enabled" + more if enabled(m) else "disabled — do not use its skills or agents here"))
     if not lines:
         return ""
     shown = lines[:8] + ([f"- … {len(lines) - 8} more (`ks module list`)"] if len(lines) > 8 else [])

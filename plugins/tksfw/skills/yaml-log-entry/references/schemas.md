@@ -4,7 +4,7 @@ Source of truth for the **shape** of every file under `.tksfw/workarea/*.yaml`. 
 Logs` owns the *triggers* (when to log) and points here for the *schemas* (what to write). The
 `PostToolUse` hook validates every ledger write against these schemas via `assets/validate_yaml_log.py`,
 so a non-conformant entry is blocked at write time. When you extend a schema or enum here, update the
-validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`).
+validator **and** add a test fixture (TKSfw repository, `plugin-src/tksfw/skills/yaml-log-entry/tests/fixtures/`).
 
 ## Formatting rules (all ledgers)
 
@@ -73,7 +73,7 @@ validator **and** add a fixture under `tests/fixtures/` (see `SKILL.md § Tests`
 
 | Layer       | Covers                                                                                                                                                 | Reuse boundary                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `CORE`      | `AGENTS.md`, Group-A skills (`yaml-log-entry`, `register-deliverables`, `verify-integrity`, `verify-sources`), `.tksfw/config.toml`, `.codex/config.toml`, `.claude/settings.json` | Reusable across **all** projects                |
+| `CORE`      | `AGENTS.md`, Group-A skills (`yaml-log-entry`, `register-deliverables`, `verify-integrity`, `verify-sources`), `.tksfw/config.toml`, project modules (`.tksfw/modules/`), `.codex/config.toml`, `.claude/settings.json` | Reusable across **all** projects                |
 | `ARCHETYPE` | `KS_PROJECT.md` (the archetype), Group-B skills, reusable engine/pipeline scaffolding                                                                 | Reusable across instances of **this archetype** |
 | `PROJECT`   | `KS_SPEC.md` (the project spec), the deliverables, instance-specific data/topology/prices                                                              | **This instance** only                          |
 

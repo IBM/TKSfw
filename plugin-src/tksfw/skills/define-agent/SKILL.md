@@ -2,7 +2,7 @@
 name: define-agent
 description: >
   Create, rename or edit a subagent definition (.agents/agents/<name>.toml) for this method: naming
-  convention <family>-<role> with the role vocabulary from .tksfw/config.toml, required fields,
+  convention <family>-<role> with the configured role vocabulary, required fields,
   description prefix, sandbox mode by tier, and the rule that models are never hand-written. Load
   BEFORE creating, renaming or editing ANY .agents/agents/*.toml — the PostToolUse hook validates every
   agent file on write (assets/validate_agent.py) and blocks non-conforming definitions; a rename must
@@ -16,7 +16,9 @@ Owner of the agent-definition procedure and the naming convention (moved here fr
 
 ## Procedure
 
-1. Look for an existing agent by role in `.agents/agents/`; extend it rather than duplicate it.
+1. Look for an existing agent by role in `.agents/agents/`; extend it rather than duplicate it. An agent that a
+   module brought (`ks module list` names them) is better left alone: once edited, module updates no longer reach it.
+   Agents of other plugins are not defined here; an enabled module allows them (session-start Modules block).
 2. Choose the name: `<family>-<role>`; `<role>` must be a key of `[roles]` in the project configuration (`ks routing show` lists them)
    (the tier follows from it); `<family>` only when needed to disambiguate; ≤ 3 tokens; never `main`,
    never a harness built-in name, never a person or codename. Read `references/naming.md` when in doubt.

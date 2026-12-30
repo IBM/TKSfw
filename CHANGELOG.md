@@ -2,12 +2,23 @@
 
 All notable changes to TKSfw. Format: Keep a Changelog; versions follow semver (`VERSION`).
 
+## [5.1.1] — 2026-12-30
+
+### Changed
+- The session-start Modules block names the agents of other plugins that each module allows, and `AGENTS.md` refers to it. Before, the permission existed but the model was not told.
+- `AGENTS.md` and the `define-agent` and `delegate-work` skills no longer send the reader to `.tksfw/config.toml` for roles and tiers, which come from the plugin's defaults since 5.0.0.
+- The `tksfw-init` skill explains project modules: the operator runs `ks module` with no session open.
+- `AGENTS.md` and the ledger schemas assign module changes to Layer CORE.
+
+### Documentation
+- Modules in getting-started, distribution, operations and the `ks` reference and help; corrected statements about `dist/` and the test fixtures.
+
 ## [5.1.0] — 2026-12-30
 
 Project modules: what a plugin brings to one project, with an undo. ADR 0019, part C; guide in `docs/modules.md`.
 
 ### Added
-- `ks module list | add | update | enable | disable | remove`. Of the shared settings a module may only add restrictions (deny and ask rules). A module lives in `.tksfw/modules/<id>/`: its declaration (`module.toml`) and a record of every file and setting it added (`state.json`). `remove` undoes only those and keeps what you edited.
+- `ks module list | add | update | enable | disable | remove`. Of the shared settings a module may only add restrictions (deny and ask rules), and its files cannot be hidden files, instruction files or anything outside the project. A module lives in `.tksfw/modules/<id>/`: its declaration (`module.toml`) and a record of every file and setting it added (`state.json`). `remove` undoes only those and keeps what you edited.
 - Two kinds: `module` (may bring the project's archetype, agents, files, settings) and `tool` (what Core must know about a third-party tool). Installing a plugin changes no project.
 - Agents of other plugins can be spawned when an enabled module lists them by exact name with a tier. All others stay refused, now with a hint.
 - SessionStart lists the project's modules and reports one whose plugin is missing or that needs another TKSfw version; `ks doctor` and `ks project status` show them too.

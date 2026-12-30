@@ -47,6 +47,7 @@ other tools: TKSfw adds and refreshes only its own settings in them.
 | 7 | Verify the install | `ks doctor` — must show 0 FAIL; each WARN names the step that fixes it. `ks self home` prints `<home>` as recorded | same |
 | 8 | Create (arm) a project | `cd <project> && ks project init`. The command ends with "Recorded: install of v<v> …" (the first session logs the install in `changes.yaml`; nothing to write by hand) and a "Next steps" list — follow it | same |
 | 8b | Describe the project (optional, recommended) | Put the archetype in `KS_PROJECT.md` (ARCHETYPE layer: what kind of project this is and how such projects run) and the project spec in `KS_SPEC.md` (PROJECT layer: what this one must deliver) at the project root. Other names or folders: `ks layers pin --archetype <path> --spec <path>`. The spec alone is fine | same |
+| 8c | Add modules (optional) | A plugin can bring an archetype or a third-party tool to a project. Install that plugin like step 3, then in the project: `ks module add <plugin or id>` (`docs/modules.md`) | same |
 | 9 | First session | Launch Codex or Claude Code in the project. Codex asks once to trust the project `.codex` layer — accept. SessionStart shows the session token, operator, routing table, the project layers (archetype / spec) and the pending install record. Start the run with the `ks-start` skill — Codex: type `$ks-start` (or `/skills` and pick it); Claude Code: `/tksfw:ks-start` (`/ks-start` also works when no other command has that name). Codex has no project-level slash commands: custom prompts are deprecated and read only from `~/.codex/prompts/` ([Codex custom prompts](https://developers.openai.com/codex/custom-prompts)) | same |
 | 10 | Verify | `ks doctor` in the project: 0 FAIL means ready. The hooks belong to the installed plugin, so there is nothing to re-trust per project; `ks doctor` / `ks harness retrust` tell you when a framework upgrade needs it | same |
 
@@ -75,6 +76,7 @@ If you ever run `ks` from a place it cannot resolve, set `TKSFW_HOME=<home>` (th
 | Change or move the archetype / spec files | edit them (Layer ARCHETYPE / PROJECT in `changes.yaml`); the next start reports *changed*; `ks layers resolve` at any time; `ks layers pin` for other paths |
 | Upgrade the framework | A: `rm -rf ~/tksfw && unzip tksfw-<v>.zip -d ~` (replace the folder; `ks`, `user.toml` and the marketplace registration all point at `~/tksfw`, so nothing else moves) · B: `git -C ~/tksfw pull`. Then: restart Codex (Claude: `claude plugin marketplace update tksfw && claude plugin update tksfw@tksfw`), `ks harness retrust` (re-trust in `/hooks` if asked, then `--ack`), `ks doctor`, and `ks project update` in each project — `docs/operations.md` |
 | Move a project from before 4.0.0 to `.tksfw/` | 1. upgrade the framework on **every** machine that opens the project (≤ 3.7.1 is silently inert in a migrated one) 2. `ks self setup` once per machine 3. close all sessions, `ks project migrate --dry-run`, then `ks project migrate` 4. review the files it lists, commit |
+| Add, switch off or remove a module | `ks module list` · `add` · `disable` · `enable` · `update` · `remove`, with no session open — `docs/modules.md` |
 | Everyday operations (switch routing, archive, second session, reset) | `docs/operations.md` |
 | All commands | `ks help`, `ks help <command>`; `docs/ks.md` |
 
@@ -82,5 +84,5 @@ If you ever run `ks` from a place it cannot resolve, set `TKSFW_HOME=<home>` (th
 
 | Scope | Action |
 |---|---|
-| One project | `ks project disable` (inert, files kept) or delete `.tksfw/` (the ledgers live there), `.agents/agents/`, `.codex/agents/`, `.claude/agents/`, `AGENTS.md`, `CLAUDE.local.md`, and TKSfw's settings in `.codex/config.toml` and `.claude/settings.json` (listed in `.tksfw/.tksfw.json` under `settings`; other tools may use the same files) |
+| One project | `ks project disable` (inert, files kept), or remove it: first `ks module remove <id>` for each module, then delete `.tksfw/` (the ledgers live there), `.agents/agents/`, `.codex/agents/`, `.claude/agents/`, `AGENTS.md`, `CLAUDE.local.md`, and TKSfw's settings in `.codex/config.toml` and `.claude/settings.json` (listed in `.tksfw/.tksfw.json` under `settings`; other tools may use the same files) |
 | User level | Codex `/plugins` → remove tksfw; `claude plugin uninstall tksfw@tksfw`; remove the stanza block from `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`; `rm -r ~/.local/bin/ks ~/.config/tksfw`; delete `<home>` (`~/tksfw`) |

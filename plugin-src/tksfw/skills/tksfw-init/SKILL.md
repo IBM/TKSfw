@@ -5,8 +5,9 @@ description: >
   plugin (no repository checkout needed): writes AGENTS.md, CLAUDE.local.md, .tksfw/workarea/,
   .tksfw/config.toml, .agents/agents/, .codex/config.toml and the arming manifest .tksfw/.tksfw.json.
   Use when the user asks to apply/initialise/set up the TKS framework or method in a project, to update a
-  project to the installed framework version (SessionStart reports "version skew"), or to disable/enable
-  the framework for this project. Never run it unasked: a folder without .tksfw/.tksfw.json is
+  project to the installed framework version (SessionStart reports "version skew"), to disable/enable the
+  framework for this project, or to add, update or remove a project module (an archetype or a third-party
+  tool). Never run it unasked: a folder without .tksfw/.tksfw.json is
   deliberately outside the method.
 ---
 
@@ -37,6 +38,20 @@ Everything it writes is plain files inside the project; the plugin directory its
    applies); the first session then lists them at start and the `ks-start` skill (`$ks-start` in Codex, `/tksfw:ks-start` in Claude Code) begins execution.
 4. Log the initialisation or update in `.tksfw/workarea/changes.yaml` (Layer CORE) via the
    `yaml-log-entry` skill once the project is armed.
+
+## Project modules
+
+A module is what a plugin brings to one project: an archetype, agents, settings (`docs/modules.md` in the TKSfw
+repository). The user runs `ks module` in a terminal with every session of the project closed, this one included,
+because it refuses while sessions are active. Do not run it with `--force` unless the user says so.
+
+| The user wants to | Tell them to run, in the project |
+|---|---|
+| Add a module (its plugin is installed in the harness first) | `ks module add <plugin or id>` |
+| See the modules and what they allow — you may run this one | `ks module list` |
+| Switch one off or on, update it, remove it | `ks module disable`, `enable`, `update` or `remove <id>` |
+
+Never create or edit files in `.tksfw/modules/` by hand. The next session shows the result in its Modules block.
 
 ## Notes
 

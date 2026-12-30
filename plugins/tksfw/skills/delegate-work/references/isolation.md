@@ -5,7 +5,7 @@ Moved from `AGENTS.md` § Subagents / § Agent Work Areas (1.2.0). The DECISION 
 fresh context, `judge` tier only for judgement). This file holds the PROCEDURE that applies once the
 decision is made. Two of the decision rules are also enforced by the `route_model.py` PreToolUse hook:
 a spawn from inside a subagent is refused, and the 5th concurrent spawn of a turn is refused
-(`[delegation] max_parallel_agents` in `.tksfw/config.toml`).
+(`[delegation] max_parallel_agents`, default 4; a project changes it in `.tksfw/config.toml`).
 
 ## Isolation
 

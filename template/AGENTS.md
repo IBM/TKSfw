@@ -57,10 +57,10 @@
 
 ### Subagents
 
-- Before delegating any plan step, check `.agents/agents/` (harness-neutral definitions) for a matching agent by role. The spawn's agent type is the agent's **full name** (`<family>-<role>`), never a bare role or tier — the hook denies spawns of undefined agents.
+- Before delegating any plan step, check `.agents/agents/` (harness-neutral definitions) for a matching agent by role. The spawn's agent type is the agent's **full name** (`<family>-<role>`), never a bare role or tier — the hook denies undefined agents, except those the session-start Modules block allows.
 	- If an existing agent's scope partially matches, update its definition rather than reuse or duplicate.
 	- Agent definitions should never carry task history. History lives only in the ledger.
-- If none exists, create `.agents/agents/<agent-name>.toml` — **load the `define-agent` skill first** (it owns fields, naming and the validator; the PostToolUse hook blocks a non-conforming file). Never write `model`/`model_reasoning_effort`: models are routed by **tier** from `.tksfw/config.toml` (`research` = search/read-only, `build` = implementation, `judge` = planning/judgement/validation); the `-<role>` suffix selects the tier via `[roles]`; the hooks render the model into the harness copies and apply it at every spawn (unknown role → refused).
+- If none exists, create `.agents/agents/<agent-name>.toml` — **load the `define-agent` skill first** (it owns fields, naming and the validator; the PostToolUse hook blocks a non-conforming file). Never write `model`/`model_reasoning_effort`: models are routed by **tier** (`research` = search/read-only, `build` = implementation, `judge` = planning/judgement/validation); the `-<role>` suffix selects the tier; the hooks render the model into the harness copies and apply it at every spawn (unknown role → refused).
 - Never delegate to the `judge` tier unless the task involves planning or architectural thinking, or judgment/validation.
 - Never write a model ID in an agent file or in this document (change procedure: `delegate-work` skill); record the model the hook reports in the Handoff/Event `Model` field.
 - Try to constrain each subagent to just one task for focused execution, improved traceability, and optimized handoffs.
@@ -74,7 +74,7 @@
 
 #### Agent Naming
 
-- Pattern `<family>-<role>`: lowercase, hyphens, ≤ 3 tokens; `<role>` is mandatory and MUST be a key of `[roles]` in `.tksfw/config.toml` (`planner`, `builder`, `reviewer`, `validator`, `researcher`, `fetcher`, `writer`); `<family>` only to disambiguate. Function, not identity — never names or codenames. Full convention and examples: `define-agent` skill, `references/naming.md`.
+- Pattern `<family>-<role>`: lowercase, hyphens, ≤ 3 tokens; `<role>` is mandatory and MUST be a configured role (`planner`, `builder`, `reviewer`, `validator`, `researcher`, `fetcher`, `writer`); `<family>` only to disambiguate. Function, not identity — never names or codenames. Full convention and examples: `define-agent` skill, `references/naming.md`.
 - Reserved name `main`: the root session — the only non-subagent and the sole spawner — is `main` in all logs (`AuthorAgent`/`TargetAgent`); no agent definition may use it. When `main` acts as orchestrator it still logs as `main`.
 - Names key the Handoff and Event logs (`AgentName`): a rename is a logged change (`changes.yaml`), never a casual edit.
 
@@ -149,7 +149,7 @@
 | Handoff Log | `handoffs.yaml` | append-only | Every subagent delegation: `<stem>-BEGIN` (Orchestrator → Worker, spec + inputs) before dispatch, `<stem>-END` (Worker → Orchestrator, outputs + summary) on return. Each pair is tied to one `events.yaml` entry and one `tasks.md` TaskID. |
 | Event Log | `events.yaml` | append-only | Every trackable event — `TASK`, `HANDOFF`, `ISSUE`, `CHANGE`, `DECISION`, `REVIEW`, `AUDIT`, `APPROVAL`, `TEST` — with its typed `Status`. A COMPLETED leaf task cites its terminal-positive event via `[ev:<EventID>]` (Activity Plan). |
 
-- `Layer` (Change Log) follows the layer model, so classification is mechanical: `CORE` = `AGENTS.md`, Group-A skills, `.tksfw/config.toml`, harness config (`.codex/`, `.claude/settings.json`) — all projects · `ARCHETYPE` = `KS_PROJECT.md`, Group-B skills, reusable scaffolding — this archetype's instances · `PROJECT` = `KS_SPEC.md`, the deliverables, instance data — this instance only.
+- `Layer` (Change Log) follows the layer model, so classification is mechanical: `CORE` = `AGENTS.md`, Group-A skills, `.tksfw/config.toml`, `.tksfw/modules/`, harness config (`.codex/`, `.claude/settings.json`) — all projects · `ARCHETYPE` = `KS_PROJECT.md`, Group-B skills, reusable scaffolding — this archetype's instances · `PROJECT` = `KS_SPEC.md`, the deliverables, instance data — this instance only.
 - Enforcement is harness-level, not memory: a `PostToolUse` hook detects writes to the ledgers by content hashing (any tool, shell or script) and blocks a malformed entry, feeding back the validator's report; a `Stop` hook advises when a deliverable/framework edit or a delegation looks un-logged (from the hash journal, never the transcript).
 - **Partitioning and ownership:** each session writes only its own ledger shards `.tksfw/workarea/<ledger>.<session-token>.yaml` (token shown at session start); every other shard and the unsuffixed legacy files are read-only (hook-enforced). Every new entry carries `OwnerSessionId` and `OwnerSessionUserName` (minted by `yaml-log-entry`). Readers merge all shards; decisions are append-only — a status change is an `events` entry of `EventType: DECISION` with `DecisionID`.
 

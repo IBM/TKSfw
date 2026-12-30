@@ -103,7 +103,7 @@ The routing tables govern subagent spawns through the hook. The **main session**
 plans and judges) is launched by the harness with its own model choice, so TKSfw aligns it to the **judge
 tier** of the active table where each harness reads its startup model:
 
-| Harness | Written by `ks project init|update` and `ks routing use` | When it applies |
+| Harness | Written by `ks project init\|update` and `ks routing use` | When it applies |
 |---|---|---|
 | Claude Code | `.claude/settings.local.json` → `"model"` (project-local, wins over the user default; not template-managed) | next launch; now: `/model <judge model>` (`s` in the picker = this session only) |
 | Codex | `.codex/config.toml` → `model`, `model_reasoning_effort` (project config; `ks project update` keeps these lines) | next launch; now: `/model` |
@@ -126,7 +126,7 @@ accept full ids ([model configuration](https://code.claude.com/docs/en/model-con
 | Channel | Content | Written by |
 |---|---|---|
 | Spawn (`updatedInput.model`) | the tier's **alias**: research → `haiku`, build → `sonnet`, judge → `opus` (override: `[claude_aliases]` in `config.toml`, `tier = "alias"`) | `route_model.py` at every spawn |
-| Alias map (`env` in `.claude/settings.local.json`) | `ANTHROPIC_DEFAULT_HAIKU_MODEL` / `SONNET` / `OPUS` = the table's research / build / judge ids — this is how a gateway model such as `gpt-5.6-terra[1m]` is reached through an alias | `ks routing use`, `ks project init|update`; applies at the next launch |
+| Alias map (`env` in `.claude/settings.local.json`) | `ANTHROPIC_DEFAULT_HAIKU_MODEL` / `SONNET` / `OPUS` = the table's research / build / judge ids — this is how a gateway model such as `gpt-5.6-terra[1m]` is reached through an alias | `ks routing use`, `ks project init\|update`; applies at the next launch |
 | Custom agent frontmatter (`.claude/agents/<name>.md`) | `model: <full routed id>` — takes precedence over the alias, so custom agents are exact even before a restart | the hook on every agent write; `ks routing use` re-renders all mirrors |
 
 Built-in agent types (`Explore`, `Plan`, `general-purpose`) have no frontmatter and rely on the alias map, so

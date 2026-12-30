@@ -1925,7 +1925,8 @@ to the next session.
   ks project enable | disable       flip `enabled` in .tksfw/.tksfw.json — the hooks yield when disabled.
   ks project reset [--archive [--label L]] [--keep-agents] [--registry] [--dry-run] [--yes] [--force]
                                     start a new generation: clear (or archive to .tksfw/history/<stamp>/)
-                                    all ledgers, STATE.md, the plan and agents. Interactive confirmation
+                                    all ledgers, STATE.md, the plan and agents (modules and their agents
+                                    stay). Interactive confirmation
                                     unless --yes; refuses while sessions are active.
 
 Every init/update is recorded in .tksfw/.tksfw.json (`installs`); the first session afterwards logs it in
@@ -2065,7 +2066,7 @@ Hooks and skills come from the plugin. Re-trust is needed after a framework upgr
 Checks: Python/git; framework home and user.toml; operator; Codex config parses, marketplace registered,
 plugin tksfw@tksfw enabled, hooks trusted (count vs hooks.json); Claude Code plugin enabled, hooks not
 disabled; bootstrap stanzas; inside a project: version vs installed, ARMED, drift, HIL threshold,
-cloud-synced folder warning. Exit 0; FAIL lines name the step that fixes them.
+modules (plugin installed, version supported, edited files), cloud-synced folder warning. Exit 0; FAIL lines name the step that fixes them.
 """,
     "dev": """ks dev — maintainer commands (repository checkout only)
 
